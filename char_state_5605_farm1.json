@@ -1,0 +1,128 @@
+{
+  "seviyeler": {
+    "Belediye_Binasi": 11,
+    "Duvar": 11,
+    "Taverna": 11,
+    "Tas_Ocagi": 11,
+    "Hastane": 4,
+    "Kisla": 8,
+    "Ciftlik": 8,
+    "Kesif_Kampi": 5,
+    "Depo": 11,
+    "Akademi": 10,
+    "Okculuk_Alani": 4,
+    "Kereste_Fabrikasi": 1,
+    "Altin_Madeni": 1,
+    "Ittifak_Merkezi": 8,
+    "Ticaret_Merkezi": 0,
+    "Kusatma_Atolyesi": 4,
+    "Ahir": 4
+  },
+  "moduller": {
+    "rss_aktif": true,
+    "egitim_aktif": true,
+    "bina_aktif": true,
+    "karakter_dongusu": false,
+    "yorgunluk_aktif": true,
+    "kesif_aktif": false,
+    "hastane_aktif": false,
+    "gorev_aktif": true,
+    "barbar_aktif": false
+  },
+  "gecmis": [
+    {
+      "bina": "Ittifak_Merkezi",
+      "zaman": "2026-05-23 13:41:37"
+    },
+    {
+      "bina": "Akademi",
+      "zaman": "2026-05-23 17:07:21"
+    },
+    {
+      "bina": "Ittifak_Merkezi",
+      "zaman": "2026-05-23 17:18:09"
+    },
+    {
+      "bina": "Akademi",
+      "zaman": "2026-05-23 19:11:33"
+    },
+    {
+      "bina": "Akademi",
+      "zaman": "2026-05-24 01:00:09"
+    },
+    {
+      "bina": "Tas_Ocagi",
+      "zaman": "2026-05-24 03:57:46"
+    },
+    {
+      "bina": "Taverna",
+      "zaman": "2026-05-24 05:48:55"
+    },
+    {
+      "bina": "Ciftlik",
+      "zaman": "2026-05-24 05:57:36"
+    },
+    {
+      "bina": "Hastane",
+      "zaman": "2026-05-24 13:27:22"
+    },
+    {
+      "bina": "Hastane",
+      "zaman": "2026-05-24 13:34:14"
+    },
+    {
+      "bina": "Duvar",
+      "zaman": "2026-05-24 13:52:37"
+    },
+    {
+      "bina": "Hastane",
+      "zaman": "2026-05-24 14:00:30"
+    },
+    {
+      "bina": "Hastane",
+      "zaman": "2026-05-24 17:01:28"
+    },
+    {
+      "bina": "Belediye_Binasi",
+      "zaman": "2026-05-24 17:37:01"
+    },
+    {
+      "bina": "Hastane",
+      "zaman": "2026-05-24 17:53:50"
+    },
+    {
+      "bina": "Depo",
+      "zaman": "2026-05-24 18:37:38"
+    },
+    {
+      "bina": "Kisla",
+      "zaman": "2026-05-24 21:33:35"
+    },
+    {
+      "bina": "Depo",
+      "zaman": "2026-05-25 00:38:10"
+    },
+    {
+      "bina": "Duvar",
+      "zaman": "2026-05-30 14:58:29"
+    },
+    {
+      "bina": "Depo",
+      "zaman": "2026-05-30 15:34:03"
+    }
+  ],
+  "aktif_insaat": {
+    "bina": "Depo",
+    "zaman": "2026-05-30 15:34:03"
+  },
+  "cooldownlar": {
+    "rss_dk": 20,
+    "egitim_dk": 15,
+    "bina_dk": 10,
+    "karakter_dk": 10,
+    "mola_dk": 15,
+    "gorev_dk": 60,
+    "hastane_dk": 15
+  },
+  "barbar_level": 11
+}

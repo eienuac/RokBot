@@ -1,0 +1,224 @@
+import os
+import json
+import time
+import random
+from utils.logger import log_yaz
+from utils.humanizer import rastgele_bekle, insansi_bekle
+from vision.screen_reader import EkranOkuyucu
+from core.adb_client import EmulatorBaglantisi
+
+class KarakterGorevi:
+    def __init__(self, port, stop_event=None):
+        self.port = str(port)
+        self.stop_event = stop_event
+        self.goz = EkranOkuyucu(port=self.port)
+        self.eller = EmulatorBaglantisi(port=self.port)
+        
+        # Kullanıcıdan gelen koordinatlar
+        self.koordinatlar = {
+            "profil": (76, 59),
+            "ayarlar": (1630, 900),
+            "karakterler": (1385, 280)
+        }
+        
+        self.state_dosyasi = f"character_state_{self.port}.json"
+        self.template_dizini = os.path.join("vision", "templates", "karakterler")
+        self.profil_koord = self.koordinatlar["profil"] # (76, 59)
+
+    def log(self, mesaj, tur="GÖREV"):
+        log_yaz(mesaj, tur, etiket=self.port)
+
+    def stop_kontrol(self):
+        if self.stop_event and self.stop_event.is_set():
+            self.log("Durdurma sinyali (Karakter Görevi içinde), çıkılıyor...", "UYARI")
+            return True
+        return False
+
+    def state_yukle(self):
+        if os.path.exists(self.state_dosyasi):
+            try:
+                with open(self.state_dosyasi, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except:
+                pass
+        return {"son_index": 0}
+
+    def state_kaydet(self, index, isim):
+        with open(self.state_dosyasi, 'w', encoding='utf-8') as f:
+            json.dump({"son_index": index, "aktif_karakter": isim}, f)
+
+    def aktif_karakter_ismini_bul(self):
+        """Sol üstteki profil resmini templates içindekilerle karşılaştırır."""
+        karakterler = self.karakter_listesi_al()
+        if not karakterler: return None
+
+        # Sol üst profil alanını kırp ve tara
+        # (76, 59) civarında bir alan
+        profil_alani = (self.profil_koord[0]-40, self.profil_koord[1]-40, 
+                        self.profil_koord[0]+40, self.profil_koord[1]+40)
+        
+        self.log("Mevcut karakter profil resminden tespit edilmeye çalışılıyor...", "BİLGİ")
+        
+        en_iyi_match = None
+        en_yuksek_skor = 0
+        
+        for k_file in karakterler:
+            match = self.goz.ekranda_resim_bul(f"karakterler/{k_file}", threshold=0.6)
+            if match and match["guven"] > en_yuksek_skor:
+                # Profil resmi genellikle sol üstte olur, koordinat kontrolü yapalım
+                dist = ((match["x"] - self.profil_koord[0])**2 + (match["y"] - self.profil_koord[1])**2)**0.5
+                if dist < 100: # Profil ikonuna yakınsa
+                    en_yuksek_skor = match["guven"]
+                    en_iyi_match = k_file.replace(".png", "")
+
+        if en_iyi_match:
+            self.log(f"Tespit edilen karakter: {en_iyi_match} (Güven: {en_yuksek_skor:.2f})", "BAŞARILI")
+            return en_iyi_match
+        
+        return None
+
+    def karakter_listesi_al(self):
+        """vision/templates/karakterler dizinindeki .png dosyalarını döner."""
+        if not os.path.exists(self.template_dizini):
+            os.makedirs(self.template_dizini, exist_ok=True)
+            return []
+        
+        dosyalar = [f for f in os.listdir(self.template_dizini) if f.lower().endswith(".png")]
+        # Sıralı döngü için alfabetik sıralayalım
+        return sorted(dosyalar)
+
+    def baslat(self):
+        self.log("═══ KARAKTER DEĞİŞTİRME PROTOKOLÜ BAŞLADI ═══", "SİSTEM")
+        
+        karakterler = self.karakter_listesi_al()
+        if not karakterler:
+            self.log("Templates/karakterler klasöründe hiç karakter .png dosyası bulunamadı!", "HATA")
+            return False
+
+        if self.stop_kontrol(): return False
+
+        # 0. Menüleri açmadan önce, şehir ekranındayken sol üst PP'den mevcut karakteri bulalım
+        mevcut_karakter = self.aktif_karakter_ismini_bul()
+        state = self.state_yukle()
+        
+        if mevcut_karakter:
+            self.log(f"Şu anki karakter PP'den tespit edildi: {mevcut_karakter}", "BİLGİ")
+            aktif_karakter = mevcut_karakter
+            # State'i güncelleyelim ki tutarlı olsun
+            idx = 0
+            for i, k_file in enumerate(karakterler):
+                if os.path.splitext(k_file)[0] == mevcut_karakter:
+                    idx = i
+                    break
+            self.state_kaydet(idx, mevcut_karakter)
+        else:
+            self.log("PP'den mevcut karakter tespit edilemedi, State dosyasındaki son karakter baz alınacak.", "UYARI")
+            aktif_karakter = state.get("aktif_karakter")
+
+        # Hangi index'teyiz?
+        son_index = 0
+        if aktif_karakter:
+            for idx, k_file in enumerate(karakterler):
+                isim = os.path.splitext(k_file)[0]
+                if isim == aktif_karakter:
+                    son_index = idx
+                    break
+        else:
+            son_index = state.get("son_index", 0)
+
+        # 1. Menüye giriş (Profil -> Ayarlar -> Karakterler)
+        self.log("Profil menüsü açılıyor...", "EYLEM")
+        p = self.koordinatlar["profil"]
+        self.eller.insansi_tikla(merkez_x=p[0], merkez_y=p[1])
+        rastgele_bekle(2.0, 3.0)
+        if self.stop_kontrol(): return False
+
+        self.log("Ayarlar menüsü açılıyor...", "EYLEM")
+        a = self.koordinatlar["ayarlar"]
+        self.eller.insansi_tikla(merkez_x=a[0], merkez_y=a[1])
+        rastgele_bekle(2.0, 3.0)
+        if self.stop_kontrol(): return False
+
+        self.log("Karakter listesi açılıyor...", "EYLEM")
+        k_btn = self.goz.ekranda_resim_bul("karakter_karakterler.png", threshold=0.8)
+        if k_btn:
+            self.eller.insansi_tikla(merkez_x=k_btn["x"], merkez_y=k_btn["y"])
+        else:
+            self.log("Karakterler butonu (karakter_karakterler.png) bulunamadı, koordinat deneniyor...", "UYARI")
+            k_koord = self.koordinatlar["karakterler"]
+            self.eller.insansi_tikla(merkez_x=k_koord[0], merkez_y=k_koord[1])
+        
+        rastgele_bekle(3.0, 4.0)
+        if self.stop_kontrol(): return False
+
+        for deneme in range(len(karakterler)):
+            sıradaki_index = (son_index + 1 + deneme) % len(karakterler)
+            hedef_karakter_adi = os.path.splitext(karakterler[sıradaki_index])[0]
+            
+            # Eğer sıradaki karakter aktif karakterin kendisiyse, bunu zaten biliyoruz, es geç.
+            # (Bu sadece tüm karakterlere geçiş başarısız olursa son denemede olur)
+            if aktif_karakter == hedef_karakter_adi:
+                self.log(f"Sıradaki karakter ({hedef_karakter_adi}) zaten şu anki aktif karakter, döngü sonlanıyor.", "BİLGİ")
+                self.bosa_tikla()
+                return True
+
+            self.log(f"Sıradaki karakter aranıyor: {hedef_karakter_adi}", "BİLGİ")
+        
+            # 3. Karakteri bul ve tıkla
+            hedef_template = f"karakterler/{karakterler[sıradaki_index]}"
+            bulunan = self.goz.ekranda_resim_bul(hedef_template, threshold=0.7)
+            if bulunan:
+                self.log(f"Karakter PP bulundu: {hedef_karakter_adi}, tıklanıyor...", "BAŞARILI")
+                self.eller.insansi_tikla(merkez_x=bulunan["x"], merkez_y=bulunan["y"])
+                rastgele_bekle(2.0, 3.0)
+                if self.stop_kontrol(): return False
+
+                # 4. EVET onayı
+                evet_butonu = self.goz.ekranda_resim_bul("karakter_evet_butonu.png", threshold=0.8)
+                if evet_butonu:
+                    self.log("Karakter girişi onaylanıyor (EVET)...", "EYLEM")
+                    self.eller.insansi_tikla(merkez_x=evet_butonu["x"], merkez_y=evet_butonu["y"])
+                    
+                    # Başarılı switch sonrası state güncelle
+                    self.state_kaydet(sıradaki_index, hedef_karakter_adi)
+                    
+                    self.log("Onay verildi. Giriş süreci başladı (12-13 sn beklenecek)...", "BİLGİ")
+                    if self.stop_event:
+                        self.stop_event.wait(12)
+                    else:
+                        time.sleep(12)
+                    
+                    # Giriş ekranı (Tap to Start) ve yükleme sürecini bekle
+                    self.log("Giriş yapılıyor, şehir yüklenene kadar bekleniyor...", "BİLGİ")
+                    
+                    baslangic = time.time()
+                    while time.time() - baslangic < 45:
+                        if self.stop_kontrol(): return False
+                        
+                        if self.goz.sehirde_miyim():
+                            self.log("Şehir başarıyla yüklendi! Döngüye devam ediliyor.", "BAŞARILI")
+                            return True
+                        
+                        self.log("Hala yükleniyor veya giriş ekranında... (2 sn bekleniyor)", "EYLEM")
+                        time.sleep(2)
+                    
+                    self.log("45 saniye geçti ama şehir yüklenemedi!", "HATA")
+                    return False
+                else:
+                    self.log("EVET butonu çıkmadı! Muhtemelen şu an bu karakterdeyiz. Sıradakine geçiliyor...", "UYARI")
+                    # Mevcut karaktere tıkladığı için EVET çıkmadı, döngü sıradakine geçecek.
+            else:
+                self.log(f"Ekranda hedef karakter PP'si bulunamadı: {karakterler[sıradaki_index]}", "UYARI")
+                # Döngü sıradakine geçecek
+
+        self.log("Tüm karakterler denendi ama hiçbirine geçiş yapılamadı!", "HATA")
+        self.bosa_tikla()
+        return False
+
+    def bosa_tikla(self):
+        import random
+        # Ekranın güvenli bölgesinde rastgele bir yere tıklayıp menüleri kapatmaya çalışalım
+        random_x = random.randint(800, 1100)
+        random_y = random.randint(60, 180)
+        self.eller.insansi_tikla(merkez_x=random_x, merkez_y=random_y)
+        rastgele_bekle(1.0, 1.5)

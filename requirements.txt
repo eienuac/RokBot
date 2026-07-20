@@ -1,0 +1,8 @@
+opencv-python
+numpy
+pytesseract
+pillow
+pyautogui
+customtkinter
+fastapi
+uvicorn

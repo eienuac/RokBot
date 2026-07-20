@@ -1,0 +1,216 @@
+{
+  "moduller": {
+    "rss_aktif": true,
+    "egitim_aktif": false,
+    "bina_aktif": false,
+    "karakter_dongusu": false,
+    "yorgunluk_aktif": false,
+    "kesif_aktif": false,
+    "hastane_aktif": false,
+    "gorev_aktif": false,
+    "barbar_aktif": false
+  },
+  "gecmis": [
+    {
+      "bina": "Kesif_Kampi",
+      "zaman": "2026-04-17 00:41:41"
+    },
+    {
+      "bina": "Tas_Ocagi",
+      "zaman": "2026-04-20 21:49:28"
+    },
+    {
+      "bina": "Ciftlik",
+      "zaman": "2026-04-21 20:09:05"
+    },
+    {
+      "bina": "Ciftlik",
+      "zaman": "2026-04-21 20:20:45"
+    },
+    {
+      "bina": "Hastane",
+      "zaman": "2026-04-21 20:47:39"
+    },
+    {
+      "bina": "Ciftlik",
+      "zaman": "2026-04-22 02:04:41"
+    },
+    {
+      "bina": "Taverna",
+      "zaman": "2026-04-26 20:05:01"
+    },
+    {
+      "bina": "Depo",
+      "zaman": "2026-04-27 00:03:03"
+    },
+    {
+      "bina": "Ciftlik",
+      "zaman": "2026-04-27 00:23:30"
+    },
+    {
+      "bina": "Ciftlik",
+      "zaman": "2026-04-27 00:29:21"
+    },
+    {
+      "bina": "Tas_Ocagi",
+      "zaman": "2026-04-27 00:31:55"
+    },
+    {
+      "bina": "Akademi",
+      "zaman": "2026-04-27 00:45:54"
+    },
+    {
+      "bina": "Tas_Ocagi",
+      "zaman": "2026-04-27 00:47:50"
+    },
+    {
+      "bina": "Akademi",
+      "zaman": "2026-04-27 00:50:47"
+    },
+    {
+      "bina": "Akademi",
+      "zaman": "2026-04-27 00:54:00"
+    },
+    {
+      "bina": "Kisla",
+      "zaman": "2026-04-27 00:57:36"
+    },
+    {
+      "bina": "Kisla",
+      "zaman": "2026-04-27 01:01:58"
+    },
+    {
+      "bina": "Akademi",
+      "zaman": "2026-04-27 01:05:17"
+    },
+    {
+      "bina": "Taverna",
+      "zaman": "2026-04-27 01:18:06"
+    },
+    {
+      "bina": "Kisla",
+      "zaman": "2026-04-27 02:19:44"
+    },
+    {
+      "bina": "Tas_Ocagi",
+      "zaman": "2026-04-27 03:24:34"
+    },
+    {
+      "bina": "Ciftlik",
+      "zaman": "2026-04-27 03:27:20"
+    },
+    {
+      "bina": "Akademi",
+      "zaman": "2026-04-27 04:19:36"
+    },
+    {
+      "bina": "Taverna",
+      "zaman": "2026-04-27 04:24:36"
+    },
+    {
+      "bina": "Ittifak_Merkezi",
+      "zaman": "2026-04-27 04:38:03"
+    },
+    {
+      "bina": "Duvar",
+      "zaman": "2026-04-27 05:29:55"
+    },
+    {
+      "bina": "Kereste_Fabrikasi",
+      "zaman": "2026-06-18 15:27:33"
+    },
+    {
+      "bina": "Okculuk_Alani",
+      "zaman": "2026-06-18 15:35:04"
+    },
+    {
+      "bina": "Kereste_Fabrikasi",
+      "zaman": "2026-06-18 16:09:44"
+    },
+    {
+      "bina": "Kereste_Fabrikasi",
+      "zaman": "2026-06-18 16:26:31"
+    },
+    {
+      "bina": "Kereste_Fabrikasi",
+      "zaman": "2026-06-18 17:09:15"
+    },
+    {
+      "bina": "Taverna",
+      "zaman": "2026-06-18 18:18:54"
+    },
+    {
+      "bina": "Kereste_Fabrikasi",
+      "zaman": "2026-06-18 18:34:12"
+    },
+    {
+      "bina": "Kereste_Fabrikasi",
+      "zaman": "2026-06-18 20:14:26"
+    },
+    {
+      "bina": "Kereste_Fabrikasi",
+      "zaman": "2026-06-18 22:34:04"
+    },
+    {
+      "bina": "Okculuk_Alani",
+      "zaman": "2026-06-19 01:36:16"
+    },
+    {
+      "bina": "Okculuk_Alani",
+      "zaman": "2026-06-19 02:55:57"
+    },
+    {
+      "bina": "Okculuk_Alani",
+      "zaman": "2026-06-21 08:17:59"
+    },
+    {
+      "bina": "Okculuk_Alani",
+      "zaman": "2026-06-21 16:01:41"
+    },
+    {
+      "bina": "Kesif_Kampi",
+      "zaman": "2026-06-21 16:28:31"
+    },
+    {
+      "bina": "Duvar",
+      "zaman": "2026-06-21 16:48:41"
+    },
+    {
+      "bina": "Okculuk_Alani",
+      "zaman": "2026-06-22 01:34:27"
+    }
+  ],
+  "aktif_insaat": {
+    "bina": "Okculuk_Alani",
+    "zaman": "2026-06-22 01:34:27"
+  },
+  "seviyeler": {
+    "Belediye_Binasi": 12,
+    "Duvar": 12,
+    "Taverna": 12,
+    "Tas_Ocagi": 12,
+    "Hastane": 4,
+    "Kisla": 8,
+    "Ciftlik": 8,
+    "Kesif_Kampi": 6,
+    "Depo": 11,
+    "Akademi": 11,
+    "Okculuk_Alani": 11,
+    "Kereste_Fabrikasi": 12,
+    "Altin_Madeni": 1,
+    "Ittifak_Merkezi": 8,
+    "Ticaret_Merkezi": 1,
+    "Kusatma_Atolyesi": 4,
+    "Ahir": 10
+  },
+  "cooldownlar": {
+    "rss_dk": 15,
+    "egitim_dk": 5,
+    "bina_dk": 4,
+    "karakter_dk": 3,
+    "mola_dk": 5,
+    "gorev_dk": 3,
+    "hastane_dk": 3
+  },
+  "barbar_level": 11
+}

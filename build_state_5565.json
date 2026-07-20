@@ -1,0 +1,21 @@
+{
+  "gecmis": [],
+  "aktif_insaat": null,
+  "seviyeler": {
+    "Belediye_Binasi": 14,
+    "Duvar": 14,
+    "Taverna": 14,
+    "Tas_Ocagi": 14,
+    "Hastane": 10,
+    "Kisla": 7,
+    "Ciftlik": 7,
+    "Kesif_Kampi": 6,
+    "Depo": 11,
+    "Ittifak_Merkezi": 13,
+    "Akademi": 14,
+    "Okculuk_Alani": 17,
+    "Kereste_Fabrikasi": 12,
+    "Ticaret_Merkezi": 13,
+    "Altin_Madeni": 13
+  }
+}

@@ -1,0 +1,428 @@
+{
+  "accounts": [
+    {
+      "id": "1",
+      "name": "Hesap 1",
+      "port": "5555",
+      "moduller": {
+        "rss_aktif": true,
+        "egitim_aktif": false,
+        "bina_aktif": false,
+        "karakter_dongusu": false,
+        "yorgunluk_aktif": false,
+        "kesif_aktif": false,
+        "hastane_aktif": false,
+        "gorev_aktif": false,
+        "barbar_aktif": false
+      },
+      "cooldownlar": {
+        "rss_dk": 15,
+        "egitim_dk": 5,
+        "bina_dk": 4,
+        "karakter_dk": 3,
+        "mola_dk": 5,
+        "gorev_dk": 3,
+        "hastane_dk": 3
+      },
+      "rss_ayarlari": {
+        "hedef_kaynak": "gıda",
+        "hedef_kaynak_2": "odun",
+        "min_level": 1,
+        "max_level": 2
+      },
+      "bina_koordinatlari": {
+        "belediye": [
+          960,
+          540
+        ],
+        "duvar": [
+          1771,
+          970
+        ],
+        "taverna": [
+          460,
+          547
+        ],
+        "kisla": [
+          780,
+          649
+        ],
+        "okculuk": [
+          1155,
+          135
+        ],
+        "suvari": [
+          1376,
+          746
+        ],
+        "kusatma": [
+          868,
+          462
+        ],
+        "hastane": [
+          559,
+          160
+        ],
+        "akademi": [
+          600,
+          300
+        ],
+        "ciftlik": [
+          985,
+          755
+        ],
+        "kereste": [
+          578,
+          138
+        ],
+        "tas_ocagi": [
+          1453,
+          386
+        ],
+        "altin": [
+          1630,
+          830
+        ],
+        "depo": [
+          960,
+          210
+        ],
+        "kesif_kampi": [
+          1155,
+          585
+        ],
+        "ittifak": [
+          1300,
+          280
+        ],
+        "ticaret": [
+          150,
+          540
+        ],
+        "ahir": [
+          0,
+          0
+        ]
+      },
+      "barbar_level": 11
+    },
+    {
+      "id": "2",
+      "name": "Hesap 2",
+      "port": "5565",
+      "moduller": {
+        "rss_aktif": true,
+        "egitim_aktif": true,
+        "bina_aktif": true,
+        "karakter_dongusu": true,
+        "yorgunluk_aktif": true,
+        "kesif_aktif": true,
+        "hastane_aktif": true,
+        "gorev_aktif": true,
+        "barbar_aktif": true
+      },
+      "cooldownlar": {
+        "rss_dk": 30,
+        "egitim_dk": 40,
+        "bina_dk": 1,
+        "karakter_dk": 10,
+        "mola_dk": 45,
+        "gorev_dk": 60,
+        "hastane_dk": 15
+      },
+      "rss_ayarlari": {
+        "hedef_kaynak": "odun",
+        "hedef_kaynak_2": "",
+        "min_level": 2,
+        "max_level": 5
+      },
+      "bina_koordinatlari": {
+        "kisla": [
+          790,
+          645
+        ],
+        "okculuk": [
+          575,
+          800
+        ],
+        "suvari": [
+          0,
+          0
+        ],
+        "kusatma": [
+          0,
+          0
+        ],
+        "hastane": [
+          975,
+          475
+        ],
+        "akademi": [
+          330,
+          413
+        ],
+        "belediye": [
+          685,
+          360
+        ],
+        "duvar": [
+          1771,
+          970
+        ],
+        "ciftlik": [
+          985,
+          755
+        ],
+        "kereste": [
+          850,
+          850
+        ],
+        "tas_ocagi": [
+          1453,
+          386
+        ],
+        "altin": [
+          1630,
+          830
+        ],
+        "depo": [
+          960,
+          210
+        ],
+        "kesif_kampi": [
+          1155,
+          585
+        ],
+        "ittifak": [
+          1145,
+          380
+        ],
+        "ticaret": [
+          150,
+          540
+        ],
+        "ahir": [
+          0,
+          0
+        ],
+        "taverna": [
+          460,
+          547
+        ]
+      },
+      "barbar_level": 6
+    },
+    {
+      "id": "3",
+      "name": "Hesap 3",
+      "port": "5575",
+      "moduller": {
+        "rss_aktif": true,
+        "egitim_aktif": true,
+        "bina_aktif": true,
+        "karakter_dongusu": true,
+        "yorgunluk_aktif": true,
+        "kesif_aktif": true,
+        "hastane_aktif": true,
+        "gorev_aktif": true,
+        "barbar_aktif": true
+      },
+      "cooldownlar": {
+        "rss_dk": 30,
+        "egitim_dk": 40,
+        "bina_dk": 1,
+        "karakter_dk": 10,
+        "mola_dk": 45,
+        "gorev_dk": 60,
+        "hastane_dk": 15
+      },
+      "rss_ayarlari": {
+        "hedef_kaynak": "odun",
+        "hedef_kaynak_2": "",
+        "min_level": 2,
+        "max_level": 5
+      },
+      "bina_koordinatlari": {
+        "kisla": [
+          790,
+          645
+        ],
+        "okculuk": [
+          575,
+          800
+        ],
+        "suvari": [
+          0,
+          0
+        ],
+        "kusatma": [
+          0,
+          0
+        ],
+        "hastane": [
+          975,
+          475
+        ],
+        "akademi": [
+          330,
+          413
+        ],
+        "belediye": [
+          685,
+          360
+        ],
+        "duvar": [
+          1771,
+          970
+        ],
+        "ciftlik": [
+          985,
+          755
+        ],
+        "kereste": [
+          850,
+          850
+        ],
+        "tas_ocagi": [
+          1453,
+          386
+        ],
+        "altin": [
+          1630,
+          830
+        ],
+        "depo": [
+          960,
+          210
+        ],
+        "kesif_kampi": [
+          1155,
+          585
+        ],
+        "ittifak": [
+          1145,
+          380
+        ],
+        "ticaret": [
+          150,
+          540
+        ],
+        "ahir": [
+          0,
+          0
+        ],
+        "taverna": [
+          460,
+          547
+        ]
+      },
+      "barbar_level": 6
+    },
+    {
+      "id": "4",
+      "name": "Hesap 4",
+      "port": "5585",
+      "moduller": {
+        "rss_aktif": true,
+        "egitim_aktif": true,
+        "bina_aktif": true,
+        "karakter_dongusu": true,
+        "yorgunluk_aktif": true,
+        "kesif_aktif": true,
+        "hastane_aktif": true,
+        "gorev_aktif": true,
+        "barbar_aktif": true
+      },
+      "cooldownlar": {
+        "rss_dk": 30,
+        "egitim_dk": 40,
+        "bina_dk": 1,
+        "karakter_dk": 10,
+        "mola_dk": 45,
+        "gorev_dk": 60,
+        "hastane_dk": 15
+      },
+      "rss_ayarlari": {
+        "hedef_kaynak": "odun",
+        "hedef_kaynak_2": "",
+        "min_level": 2,
+        "max_level": 5
+      },
+      "bina_koordinatlari": {
+        "kisla": [
+          790,
+          645
+        ],
+        "okculuk": [
+          575,
+          800
+        ],
+        "suvari": [
+          0,
+          0
+        ],
+        "kusatma": [
+          0,
+          0
+        ],
+        "hastane": [
+          975,
+          475
+        ],
+        "akademi": [
+          330,
+          413
+        ],
+        "belediye": [
+          685,
+          360
+        ],
+        "duvar": [
+          1771,
+          970
+        ],
+        "ciftlik": [
+          985,
+          755
+        ],
+        "kereste": [
+          850,
+          850
+        ],
+        "tas_ocagi": [
+          1453,
+          386
+        ],
+        "altin": [
+          1630,
+          830
+        ],
+        "depo": [
+          960,
+          210
+        ],
+        "kesif_kampi": [
+          1155,
+          585
+        ],
+        "ittifak": [
+          1145,
+          380
+        ],
+        "ticaret": [
+          150,
+          540
+        ],
+        "ahir": [
+          0,
+          0
+        ],
+        "taverna": [
+          460,
+          547
+        ]
+      },
+      "barbar_level": 6
+    }
+  ]
+}

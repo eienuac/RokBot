@@ -1,0 +1,46 @@
+{
+  "seviyeler": {
+    "Belediye_Binasi": 15,
+    "Duvar": 14,
+    "Taverna": 15,
+    "Tas_Ocagi": 15,
+    "Hastane": 3,
+    "Kisla": 10,
+    "Ciftlik": 10,
+    "Kesif_Kampi": 14,
+    "Depo": 11,
+    "Akademi": 15,
+    "Okculuk_Alani": 12,
+    "Kereste_Fabrikasi": 12,
+    "Altin_Madeni": 13,
+    "Ittifak_Merkezi": 3,
+    "Ticaret_Merkezi": 1,
+    "Kusatma_Atolyesi": 1,
+    "Ahir": 1
+  },
+  "moduller": {
+    "rss_aktif": true,
+    "egitim_aktif": true,
+    "bina_aktif": true,
+    "kesif_aktif": false,
+    "hastane_aktif": true,
+    "gorev_aktif": true,
+    "barbar_aktif": false,
+    "karakter_dongusu": true,
+    "yorgunluk_aktif": false
+  },
+  "gecmis": [
+    {
+      "bina": "Ittifak_Merkezi",
+      "zaman": "2026-05-19 13:20:50"
+    },
+    {
+      "bina": "Ittifak_Merkezi",
+      "zaman": "2026-05-23 13:47:22"
+    }
+  ],
+  "aktif_insaat": {
+    "bina": "Ittifak_Merkezi",
+    "zaman": "2026-05-23 13:47:22"
+  }
+}

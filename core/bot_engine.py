@@ -1,0 +1,646 @@
+import time
+import random
+
+from utils.logger import log_yaz
+from utils.humanizer import rastgele_bekle, log_normal_suresi
+from utils.cooldown_tracker import CooldownTracker
+from utils.scheduler import OyunZamanlayici
+from tasks.rss import KaynakToplayici
+from tasks.scout import KesifciGorevi
+from tasks.training import EgitimGorevi
+from tasks.build import BinaGorevi
+from tasks.barbar import BarbarAvcisi
+from tasks.hospital import HastaneGorevi
+from tasks.character_switch import KarakterGorevi
+from utils.navigation import sehre_don_garanti
+import os
+import json
+
+# VarsayÄ±lan bina koordinatlarÄ± (1920x1080)
+VARSAYILAN_BINA_KOORD = {
+    "kisla":    [400, 246],
+    "okculuk":  [461, 304],
+    "suvari":   [728, 384],
+    "kusatma":  [868, 462],
+    "hastane":  [559, 160],
+    "akademi":  [600, 300],
+    "belediye": [960, 540],
+}
+
+VARSAYILAN_COOLDOWN = {
+    "rss_dk":      60,
+    "egitim_dk":   random.randint(15, 30),
+    "bina_dk":     180,
+    "karakter_dk": 90,
+    "mola_dk":     45,
+    "gorev_dk":    60,
+    "hastane_dk":  15,
+    "barbar_dk":   20, # AP kontrol sÄ±klÄ±ÄŸÄ± (dakika)
+    "kesif_dk":    15, # KeÅŸifÃ§i kontrol sÄ±klÄ±ÄŸÄ± (dakika)
+}
+
+
+class BotMotoru:
+    def __init__(self, ayarlar):
+        self.ayarlar = ayarlar
+        self.port = str(ayarlar.get("port", "5555"))
+        self.hesap_adi = ayarlar.get("name", "Bilinmeyen Hesap")
+        from vision.screen_reader import EkranOkuyucu
+        from core.adb_client import EmulatorBaglantisi
+        self.goz = EkranOkuyucu(port=self.port)
+        self.eller = EmulatorBaglantisi(port=self.port)
+        self.tracker = CooldownTracker(self.port)
+        self.zamanlayici = OyunZamanlayici(self.port)
+
+    def log(self, mesaj, tur="BÄ°LGÄ°"):
+        log_yaz(mesaj, tur, etiket=f"{self.hesap_adi} ({self.port})")
+
+    def _cooldown_sn(self, anahtar):
+        # Ã–nce karakter state'inden oku (karakter bazlÄ± cooldownlar birincil)
+        aktif = self.get_aktif_karakter_adi()
+        if aktif:
+            char_state = self.karakter_ayarlarini_yukle(aktif)
+            char_cd = char_state.get("cooldownlar", {})
+            if anahtar in char_cd:
+                return int(char_cd[anahtar] * 60 * random.uniform(0.8, 1.2))
+        
+        # Sonra genel settings'den oku
+        cd = self.ayarlar.get("cooldownlar", {})
+        varsayilan = VARSAYILAN_COOLDOWN.get(anahtar, 60)
+        return int(cd.get(anahtar, varsayilan) * 60 * random.uniform(0.8, 1.2))
+
+    def _bina_koord(self):
+        return self.ayarlar.get("bina_koordinatlari", VARSAYILAN_BINA_KOORD)
+
+    def _rss_ayarlari(self):
+        return self.ayarlar.get("rss_ayarlari", {
+            "hedef_kaynak": "gÄ±da",
+            "hedef_kaynak_2": "",
+            "max_level": 5,
+            "min_level": 2,
+        })
+
+    def ittifak_yardimi_kontrol_et(self):
+        try:
+            y, x = 680, 1880
+            r, g, b = self.goz.piksel_rengi_al(x, y)
+            if self.goz.renk_yakin_mi((r, g, b), (230, 0, 0), tolerans=40):
+                self.log("ğŸ¤ Ä°ttifak yardÄ±mÄ± talebi gÃ¶rÃ¼ldÃ¼, basÄ±lÄ±yor...", "SÄ°STEM")
+                self.eller.insansi_tikla(merkez_x=1870, merkez_y=710, genislik=40, yukseklik=40)
+                return True
+        except:
+            pass
+        return False
+
+    def ap_dolu_mu_kontrol(self):
+        """AP dolum ikonunu kontrol eder (Barbar avÄ± iÃ§in)."""
+        self.goz.ekran_goruntusu_al(force=True)
+        sonuc = self.goz.ekranda_resim_bul("ap_dolum.png", threshold=0.75)
+        return sonuc is not None
+
+    def kurtarma_kontrolu(self):
+        self.goz.ekran_goruntusu_al(force=True)
+        # Kullanıcı kuralı: map_butonu_new.png varsa şehirdeyiz, yoksa mapteyiz (veya bugdayız).
+        sehir_var = self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70) is not None
+        
+        if sehir_var:
+            self.log("Kurtarma Protokolü: map_butonu_new.png görüldü, ŞEHİRDEYİZ.", "BAŞARILI")
+            return
+            
+        import random
+        import time
+        
+        harita_butonu = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70)
+        
+        if harita_butonu:
+            self.log("Kurtarma Protokolü: sehir_butonu_new.png görüldü, MAP'TEYİZ. Şehre dönülüyor...", "UYARI")
+            self.eller.insansi_tikla(harita_butonu["x"], harita_butonu["y"], genislik=harita_butonu.get("w", 40), yukseklik=harita_butonu.get("h", 40))
+            time.sleep(2.5)
+        else:
+            self.log("Kurtarma Protokolü: Harita/Şehir butonu bulunamadı. MENÜDE varsayılıyor...", "UYARI")
+            self.log("Güvenlik amacıyla önce boşluğa tıklanıyor...", "EYLEM")
+            self.eller.insansi_tikla(random.randint(50, 150), random.randint(150, 250))
+            time.sleep(1.0)
+            
+            self.log("Sol alt varsayılan butona tıklanıyor (X:85, Y:995)...", "EYLEM")
+            self.eller.insansi_tikla(merkez_x=85, merkez_y=995, genislik=40, yukseklik=40)
+            time.sleep(2.5)
+            
+        self.goz.ekran_goruntusu_al(force=True)
+        if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70) is not None:
+            self.log("Kurtarma Protokolü: Tıklama sonrası şehir doğrulandı.", "BAŞARILI")
+            return
+        else:
+            self.log("Kurtarma Protokolü: Tıklama işe yaramadı, açık menü aranıyor...", "HATA")
+            # Açık menü kalmış olma ihtimaline karşı eski çarpı kapatma mantığı
+            for i in range(3):
+                carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.7)
+                if not carpi:
+                    carpi = self.goz.ekranda_resim_bul("kapat_butonu.png", threshold=0.7)
+                
+                if carpi:
+                    self.log(f"Çarpı/Kapat bulundu, basılıyor (Adım {i+1})...", "EYLEM")
+                    self.eller.insansi_tikla(carpi["x"], carpi["y"])
+                    time.sleep(1.5)
+                else:
+                    geri = self.goz.ekranda_resim_bul("geri_butonu.png", threshold=0.7)
+                    if geri:
+                        self.log(f"Geri butonu bulundu, basılıyor (Adım {i+1})...", "EYLEM")
+                        self.eller.insansi_tikla(geri["x"], geri["y"])
+                        time.sleep(1.5)
+                    else:
+                        self.log("Açık menü de bulunamadı. Boşluğa tıklanıyor...", "EYLEM")
+                        import random
+                        self.eller.insansi_tikla(random.randint(300, 800), random.randint(300, 600), genislik=100, yukseklik=100)
+                        time.sleep(1.2)
+                
+                # Her tıklama sonrası şehir ekranına (veya haritaya) dönüp dönmediğimizi kontrol et
+                self.goz.ekran_goruntusu_al(force=True)
+                if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70) is not None:
+                    self.log("Kurtarma Protokolü: Menü kapatıldıktan sonra şehir doğrulandı.", "BAŞARILI")
+                    return
+                elif self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70) is not None:
+                    self.log("Kurtarma Protokolü: Menüden çıkınca haritaya düşüldü, şehre dönülüyor...", "UYARI")
+                    harita_btn = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70)
+                    self.eller.insansi_tikla(harita_btn["x"], harita_btn["y"])
+                    time.sleep(2.5)
+                    self.goz.ekran_goruntusu_al(force=True)
+                    if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70) is not None:
+                        self.log("Kurtarma Protokolü: Harita üzerinden şehre dönüldü.", "BAŞARILI")
+                        return
+
+    def get_aktif_karakter_adi(self):
+        state_dosyasi = f"character_state_{self.port}.json"
+        if os.path.exists(state_dosyasi):
+            try:
+                with open(state_dosyasi, 'r', encoding='utf-8') as f:
+                    return json.load(f).get("aktif_karakter")
+            except:
+                pass
+        return None
+
+    def karakter_ayarlarini_yukle(self, karakter_adi):
+        if not karakter_adi: return {}
+        dosya = f"char_state_{self.port}_{karakter_adi}.json"
+        if os.path.exists(dosya):
+            try:
+                with open(dosya, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except:
+                pass
+        return {}
+
+    def calistir(self, stop_event=None):
+        if not self.ayarlar:
+            return
+
+        moduller = self.ayarlar.get("moduller", {})
+        rss_ayar = self._rss_ayarlari()
+        hedef = rss_ayar.get("hedef_kaynak", "gÄ±da")
+        hedef_2 = rss_ayar.get("hedef_kaynak_2", "")
+        # Eski ayarlar iÃ§in uyumluluk
+        if "toplama_ayarlari" in self.ayarlar:
+            hedef = self.ayarlar["toplama_ayarlari"].get("hedef_kaynak", hedef)
+            hedef_2 = self.ayarlar["toplama_ayarlari"].get("hedef_kaynak_2", hedef_2)
+
+        self.log(f"Motor ateşlendi! (Rastgele Cooldown Modu) Ana hedef: {hedef.upper()}")
+
+        try:
+            # Anti-Cheat: Başlangıç Isınma Dönemi
+            # Gerçek oyuncular oyunu açtığında hemen görev yapmaz, önce bakar
+            isinma = random.randint(30, 120)
+            self.log(f"🔄 Isınma dönemi: {isinma} saniye ekrana bakılıyor...", "SİSTEM")
+            if stop_event:
+                if stop_event.wait(isinma): return
+            else:
+                time.sleep(isinma)
+
+            while not (stop_event and stop_event.is_set()):
+
+                # --- SEANS/MOLA KONTROLÜ (Anti-Cheat: 7/24 aktif olmayı engeller) ---
+                if self.zamanlayici.mola_kontrol():
+                    self.log("💤 Mola zamanı, oyuncu gibi ara veriliyor...", "SİSTEM")
+                    
+                    # Anti-Cheat: Mola sırasında Persistent ADB shell'i kapat (uzun ömürlü process izini yok et)
+                    if hasattr(self.eller, 'persistent_shell') and self.eller.persistent_shell:
+                        self.eller.persistent_shell.close()
+                        self.log("Mola modu: Persistent Shell kapatıldı.", "GİZLİ")
+                        
+                    self.zamanlayici.bekle_gerekiyorsa(stop_event)
+                    if stop_event and stop_event.is_set(): break
+                    self.log("☀️ Mola bitti, oyuna geri dönülüyor!", "SİSTEM")
+                    continue
+
+                # --- Karakter tespiti ve Modüller ---
+                aktif_karakter = self.get_aktif_karakter_adi()
+                char_state = self.karakter_ayarlarini_yukle(aktif_karakter)
+                char_mod = char_state.get("moduller", {})
+
+                def mod_aktif(anahtar, varsayilan=True):
+                    # Anti-Cheat: yorgunluk_aktif varsayılan True (eski: GUI'den geliyordu)
+                    if anahtar == "yorgunluk_aktif":
+                        varsayilan = True
+                    return char_mod.get(anahtar, moduller.get(anahtar, varsayilan))
+
+                # --- Hazırda Yapılacak Görev Var mı Kontrolü (Ekran görüntüsü almadan önce) ---
+                gorev_hazir = False
+                
+                if mod_aktif("barbar_aktif", False) and self.tracker.hazir_mi("barbar", self._cooldown_sn("barbar_dk")):
+                    gorev_hazir = True
+                elif mod_aktif("rss_aktif") and self.tracker.hazir_mi("rss", self._cooldown_sn("rss_dk")):
+                    gorev_hazir = True
+                elif mod_aktif("egitim_aktif") and self.tracker.hazir_mi("egitim", self._cooldown_sn("egitim_dk")):
+                    gorev_hazir = True
+                elif mod_aktif("bina_aktif", False) and self.tracker.hazir_mi("bina", self._cooldown_sn("bina_dk")):
+                    gorev_hazir = True
+                elif mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk")):
+                    gorev_hazir = True
+                elif mod_aktif("hastane_aktif") and self.tracker.hazir_mi("hastane", self._cooldown_sn("hastane_dk")):
+                    gorev_hazir = True
+                elif mod_aktif("gorev_aktif") and self.tracker.hazir_mi("gorev", self._cooldown_sn("gorev_dk")):
+                    gorev_hazir = True
+                elif mod_aktif("kesif_aktif") and self.tracker.hazir_mi("kesif", self._cooldown_sn("kesif_dk")):
+                    gorev_hazir = True
+
+                if not gorev_hazir:
+                    min_bekleme = float('inf')
+                    if mod_aktif("barbar_aktif", False): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("barbar", self._cooldown_sn("barbar_dk")))
+                    if mod_aktif("rss_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("rss", self._cooldown_sn("rss_dk")))
+                    if mod_aktif("egitim_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("egitim", self._cooldown_sn("egitim_dk")))
+                    if mod_aktif("bina_aktif", False): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("bina", self._cooldown_sn("bina_dk")))
+                    if mod_aktif("karakter_dongusu", False): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("karakter", self._cooldown_sn("karakter_dk")))
+                    if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("hastane", self._cooldown_sn("hastane_dk")))
+                    if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("gorev", self._cooldown_sn("gorev_dk")))
+                    if mod_aktif("kesif_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("kesif", self._cooldown_sn("kesif_dk")))
+                    
+                    if min_bekleme == float('inf') or min_bekleme <= 0:
+                        min_bekleme = 60
+                        
+                    # ANTI-CHEAT: Tardiness (İnsani Unutkanlık/Gecikme) - Kritik Risk 2 Çözümü
+                    # Eğer görev 5 dakikadan (300sn) uzun süre sonra gelecekse, 
+                    # insan beyni tam saniyesinde uyanmaz. Log-normal bir unutkanlık yaşar.
+                    if min_bekleme > 300:
+                        # 3 dk (180sn) ile 25 dk (1500sn) arası log-normal gecikme
+                        import utils.humanizer
+                        unutkanlik_sn = utils.humanizer.log_normal_suresi(180, 1500)
+                        bekleme = min_bekleme + unutkanlik_sn
+                        
+                        # Aşırı gecikmeyi törpüle (max %40 sapma)
+                        if bekleme > min_bekleme * 1.4:
+                            bekleme = min_bekleme * random.uniform(1.1, 1.4)
+                    else:
+                        # 5 dakikadan kısa sürelere sadece 2-15 saniye rastgelelik ekle
+                        bekleme = min_bekleme + random.randint(2, 15)
+                        
+                    bekleme_dk = int(bekleme // 60)
+                    bekleme_sn = int(bekleme % 60)
+                    
+                    self.log(f"Hazırda görev yok. Sıradaki görev gelene kadar ({bekleme_dk}dk {bekleme_sn}sn) derin uykuya geçiliyor...", "BİLGİ")
+                    
+                    # Anti-Cheat: Derin uyku sırasında Persistent ADB shell'i kapat
+                    if hasattr(self.eller, 'persistent_shell') and self.eller.persistent_shell:
+                        self.eller.persistent_shell.close()
+                        self.log("Uyku modu: Persistent Shell kapatıldı.", "GİZLİ")
+                        
+                    if stop_event:
+                        if stop_event.wait(bekleme): break
+                    else:
+                        time.sleep(bekleme)
+                    continue
+
+                if aktif_karakter:
+                    self.log(f"👤 Aktif Karakter: {aktif_karakter.upper()}", "BİLGİ")
+
+                # --- İlk Arayüz Temizliği (Hata önleme) ---
+                self.goz.set_gorev_modu(True)
+                try:
+                    self.kurtarma_kontrolu()
+                finally:
+                    self.goz.set_gorev_modu(False)
+                if stop_event and stop_event.is_set(): break
+
+                # 1. KISA ARA (Mikro Mola / Dikkati Dağılma Simülasyonu)
+                if mod_aktif("yorgunluk_aktif") and self.tracker.hazir_mi("mola", self._cooldown_sn("mola_dk")):
+                    self.log(">>> GÖREV: Kısa Ara / Dikkati Dağıldı...", "SİSTEM")
+                    self.dikkati_dagil()
+                    self.tracker.guncelle("mola")
+                    self.goz.set_gorev_modu(True)
+                    try:
+                        self.kurtarma_kontrolu()
+                    finally:
+                        self.goz.set_gorev_modu(False)
+                    if stop_event and stop_event.is_set(): break
+
+                # 2. DİĞER GÖREVLERİN SIRASINI KARIŞTIR (Heuristic tespiti engellemek için)
+                gorev_listesi = ["barbar_ve_rss", "egitim", "bina", "karakter", "hastane", "gorev", "kesif"]
+                random.shuffle(gorev_listesi)
+                
+                # Anti-Cheat: Bazen tüm görevleri değil, sadece bir kısmını kontrol et
+                # Gerçek oyuncular her girişte tüm görevleri kontrol etmez
+                if random.random() < 0.25:
+                    # %25 ihtimalle sadece 2-4 görev kontrol et
+                    kontrol_sayisi = random.randint(2, 4)
+                    gorev_listesi = gorev_listesi[:kontrol_sayisi]
+                    self.log(f"🔀 Bu döngüde kısmi kontrol: {', '.join(gorev_listesi)}", "BİLGİ")
+                else:
+                    self.log(f"🔀 Bu döngüdeki görev kontrol sırası: {', '.join(gorev_listesi)}", "BİLGİ")
+
+                for gorev_adi in gorev_listesi:
+                    # Anti-Cheat: Görevler arası rastgele mikro-bekleme (burst pattern'i kır)
+                    time.sleep(log_normal_suresi(2.0, 8.0))
+                    if stop_event and stop_event.is_set(): break
+
+                    self.goz.set_gorev_modu(True)
+                    try:
+                        if gorev_adi == "barbar_ve_rss":
+                            barbar_calisti = False
+                            if mod_aktif("barbar_aktif", False) and self.tracker.hazir_mi("barbar", self._cooldown_sn("barbar_dk")):
+                                if self.ap_dolu_mu_kontrol():
+                                    self.log(">>> GÖREV: Barbar Avlanma kontrol ediliyor (AP Dolu)...", "SİSTEM")
+                                    
+                                    def rss_tetikle():
+                                        if mod_aktif("rss_aktif"):
+                                            self.log(">>> Barbar ilk saldırı sonrası boşta kıtalar toplamaya gönderiliyor...", "SİSTEM")
+                                            self._rss_gorevi_calistir(hedef, hedef_2, rss_ayar, stop_event)
+                                            self.tracker.guncelle("rss")
+                                            
+                                            # Barbar'ın caocao'yu görebilmesi için haritaya geçişi garantiye al
+                                            if self.goz.sehirde_miyim():
+                                                self.log("Şehirdeyiz, haritaya geçiş yapılıyor...", "EYLEM")
+                                                map_btn = self.goz.ekranda_resim_bul("map_butonu.png", threshold=0.75)
+                                                if map_btn:
+                                                    self.eller.insansi_tikla(map_btn["x"], map_btn["y"], genislik=map_btn["w"], yukseklik=map_btn["h"])
+                                                else:
+                                                    self.eller.insansi_tikla(merkez_x=85, merkez_y=995, genislik=40, yukseklik=40)
+                                                import time
+                                                time.sleep(2.5)
+                                            else:
+                                                self.log("Zaten haritadayız, geçişe gerek yok.", "BİLGİ")
+
+                                    barbar_level = self.ayarlar.get("barbar_level", 6)
+                                    barbar = BarbarAvcisi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller, hedef_level=barbar_level, rss_callback=rss_tetikle)
+                                    barbar_calisti = barbar.baslat()
+                                    self.tracker.guncelle("barbar")
+                                    self.kurtarma_kontrolu()
+                                else:
+                                    self.log("AP henüz dolu değil, barbar avı erteleniyor.", "BİLGİ")
+                                    self.tracker.guncelle("barbar")
+
+                            # Eğer Barbar çalışmadıysa (aktif değilse veya AP dolu değilse), RSS'i normal cooldown'ına göre çalıştır
+                            if not barbar_calisti and mod_aktif("rss_aktif") and self.tracker.hazir_mi("rss", self._cooldown_sn("rss_dk")):
+                                self.log(">>> GÖREV: Kaynak Toplama başlıyor...", "SİSTEM")
+                                self._rss_gorevi_calistir(hedef, hedef_2, rss_ayar, stop_event)
+                                self.tracker.guncelle("rss")
+                                self.log(f"Kaynak Toplama tamamlandı. Sonraki: {self._cooldown_sn('rss_dk')//60} dk sonra.", "UYARI")
+                                self.kurtarma_kontrolu()
+
+                        elif gorev_adi == "egitim":
+                            if mod_aktif("egitim_aktif") and self.tracker.hazir_mi("egitim", self._cooldown_sn("egitim_dk")):
+                                self.log(">>> GÖREV: Asker Eğitimi başlıyor...", "SİSTEM")
+                                egitim = EgitimGorevi(
+                                    port=self.port, stop_event=stop_event,
+                                    goz=self.goz, eller=self.eller,
+                                    bina_koordinatlari=self._bina_koord()
+                                )
+                                egitim.baslat()
+                                self.tracker.guncelle("egitim")
+                                self.log(f"Asker Eğitimi tamamlandı. Sonraki: {self._cooldown_sn('egitim_dk')//60} dk sonra.", "UYARI")
+                                self.kurtarma_kontrolu()
+
+                        elif gorev_adi == "bina":
+                            if mod_aktif("bina_aktif", False) and self.tracker.hazir_mi("bina", self._cooldown_sn("bina_dk")):
+                                self.log(">>> GÖREV: Bina Yükseltme başlıyor...", "SİSTEM")
+                                bina = BinaGorevi(
+                                    port=self.port, stop_event=stop_event,
+                                    karakter_adi=aktif_karakter, goz=self.goz, eller=self.eller,
+                                    bina_koordinatlari=self._bina_koord()
+                                )
+                                bina.baslat()
+                                self.tracker.guncelle("bina")
+                                self.log(f"Bina Yükseltme tamamlandı. Sonraki: {self._cooldown_sn('bina_dk')//60} dk sonra.", "UYARI")
+                                self.kurtarma_kontrolu()
+
+                        elif gorev_adi == "karakter":
+                            if mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk")):
+                                self.log(">>> GÖREV: Karakter Değişimi başlıyor...", "SİSTEM")
+                                kg = KarakterGorevi(port=self.port, stop_event=stop_event)
+                                kg.baslat()
+                                self.tracker.guncelle("karakter")
+                                self.log(f"Karakter Değişimi tamamlandı. Sonraki: {self._cooldown_sn('karakter_dk')//60} dk sonra.", "UYARI")
+                                self.kurtarma_kontrolu()
+
+                        elif gorev_adi == "hastane":
+                            if mod_aktif("hastane_aktif") and self.tracker.hazir_mi("hastane", self._cooldown_sn("hastane_dk")):
+                                self.log(">>> GÖREV: Hastane Kontrolü başlıyor...", "SİSTEM")
+                                hastane = HastaneGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
+                                hastane.baslat()
+                                self.tracker.guncelle("hastane")
+                                self.log(f"Hastane Kontrolü tamamlandı. Sonraki: {self._cooldown_sn('hastane_dk')//60} dk sonra.", "UYARI")
+                                self.kurtarma_kontrolu()
+
+                        elif gorev_adi == "gorev":
+                            if mod_aktif("gorev_aktif") and self.tracker.hazir_mi("gorev", self._cooldown_sn("gorev_dk")):
+                                self.log(">>> GÖREV: Görevleri Al başlıyor...", "SİSTEM")
+                                from tasks.quest import GorevGorevi
+                                gorev = GorevGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
+                                gorev.baslat()
+                                self.tracker.guncelle("gorev")
+                                self.log(f"Görevleri Alma tamamlandı. Sonraki: {self._cooldown_sn('gorev_dk')//60} dk sonra.", "UYARI")
+                                self.kurtarma_kontrolu()
+
+                        elif gorev_adi == "kesif":
+                            if mod_aktif("kesif_aktif") and self.tracker.hazir_mi("kesif", self._cooldown_sn("kesif_dk")):
+                                self.log(">>> GÖREV: Keşifçi Görevi başlıyor...", "SİSTEM")
+                                kesif = KesifciGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
+                                kesif.baslat()
+                                self.tracker.guncelle("kesif")
+                                self.log(f"Keşifçi Görevi tamamlandı. Sonraki: {self._cooldown_sn('kesif_dk')//60} dk sonra.", "UYARI")
+                                self.kurtarma_kontrolu()
+                    finally:
+                        self.goz.set_gorev_modu(False)
+
+                # 9. RASTGELE İNSANSI DAVRANIŞLAR
+                if mod_aktif("yorgunluk_aktif"):
+                    self.goz.set_gorev_modu(True)
+                    try:
+                        if random.random() < 0.15:
+                            self.rastgele_davranis()
+                        if random.random() < 0.05:
+                            self.rastgele_menu_etkilesimi()
+                        if random.random() < 0.04:
+                            self.rastgele_profil_bak()
+                        if random.random() < 0.06:
+                            self.rastgele_sohbet_bak()
+                        if random.random() < 0.03:
+                            self.rastgele_mail_bak()
+                        self.kurtarma_kontrolu()
+                    finally:
+                        self.goz.set_gorev_modu(False)
+
+                # Anti-Cheat: Sabit 30sn yerine rastgele 45-180sn log-normal dağılım
+                bekleme = log_normal_suresi(45, 180)
+                self.log(f"Tüm görevler kontrol edildi. {int(bekleme)} saniye bekleniyor...", "BİLGİ")
+                if stop_event:
+                    if stop_event.wait(bekleme): break
+                else:
+                    time.sleep(bekleme)
+
+        except Exception as e:
+            self.log(f"Kritik bir hata oluştu: {e}", "HATA")
+
+    def _rss_gorevi_calistir(self, hedef, hedef_2, rss_ayar, stop_event):
+        max_level = rss_ayar.get("max_level", 5)
+        min_level = rss_ayar.get("min_level", 2)
+        aktif_hedef = hedef
+        aktif_hedef_2 = hedef_2
+        if hedef_2 and random.random() < 0.5:
+            aktif_hedef, aktif_hedef_2 = hedef_2, hedef
+
+        rss = KaynakToplayici(
+            port=self.port, hedef_kaynak=aktif_hedef,
+            stop_event=stop_event, goz=self.goz, eller=self.eller,
+            max_level=max_level, min_level=min_level
+        )
+        haritadan_devam = False
+        while True:
+            if stop_event and stop_event.is_set(): break
+            sonuc = rss.baslat(haritadan_devam=haritadan_devam)
+            if sonuc is True:
+                haritadan_devam = True
+                time.sleep(1)
+            elif sonuc == "DOLU":
+                break
+            elif sonuc is False:
+                if aktif_hedef_2:
+                    rss2 = KaynakToplayici(
+                        port=self.port, hedef_kaynak=aktif_hedef_2,
+                        max_level=max_level, min_level=min_level
+                    )
+                    while True:
+                        r2 = rss2.baslat(haritadan_devam=True)
+                        if r2 is not True: break
+                        time.sleep(1)
+                break
+            else:
+                break
+
+        self.log("Kaynak arama işlemi sona erdi.", "BİLGİ")
+
+    def dikkati_dagil(self):
+        sure = random.randint(45, 150)
+        self.log(f"--- DİKKAT DAĞILDI: {sure} sn duraksama ---", "GİZLİ")
+        if random.random() < 0.4:
+            # Anti-Cheat: Sabit koordinat yerine rastgele
+            rx = random.randint(400, 1400)
+            ry = random.randint(200, 800)
+            rx2 = rx + random.randint(-80, 80)
+            ry2 = ry + random.randint(-60, 60)
+            self.eller.insansi_kaydir(rx, ry, rx2, ry2)
+        time.sleep(sure)
+
+    def rastgele_davranis(self):
+        self.log("İnsansı davranış: Şehir ve Harita gezintisi şimdilik devre dışı bırakıldı.", "GİZLİ")
+        return
+        try:
+            if self.goz.sehirde_miyim():
+                # 1. ÅEHÄ°R Ä°Ã‡Ä°NDE RASTGELE GEZÄ°NTÄ° (Her seferinde farklÄ± yÃ¶n)
+                self.log("Åehir iÃ§inde rastgele etrafa bakÄ±lÄ±yor...", "GÄ°ZLÄ°")
+                for _ in range(random.randint(1, 3)):
+                    yon = random.choice(["sola", "saga", "yukari", "asagi", "capraz"])
+                    x1, y1 = 960, 540 # Merkezden baÅŸla
+                    if yon == "sola": x2, y2 = x1 + random.randint(200, 500), y1 + random.randint(-50, 50)
+                    elif yon == "saga": x2, y2 = x1 - random.randint(200, 500), y1 + random.randint(-50, 50)
+                    elif yon == "yukari": x2, y2 = x1 + random.randint(-50, 50), y1 + random.randint(200, 500)
+                    elif yon == "asagi": x2, y2 = x1 + random.randint(-50, 50), y1 - random.randint(200, 500)
+                    else: x2, y2 = x1 + random.choice([-1, 1])*random.randint(200, 400), y1 + random.choice([-1, 1])*random.randint(200, 400)
+                    
+                    # Åehri kaydÄ±r
+                    self.eller.insansi_kaydir(x1, y1, x2, y2, duration_ms=random.randint(400, 800))
+                    time.sleep(log_normal_suresi(0.8, 1.5))
+                
+                # 2. Haritaya geÃ§iÅŸ butonu
+                self.eller.insansi_tikla(85, 995, genislik=35, yukseklik=35)
+                time.sleep(3)
+            
+            # %30 ihtimalle zoom yap (gerÃ§ek oyuncular sÃ¼rekli zoom yapar)
+            if random.random() < 0.30:
+                self._harita_zoom()
+            
+            if random.random() < 0.7:
+                # KoordinatlarÄ± 80-120 piksel sapma ile tamamen dinamik yapalÄ±m
+                start_x = 800 + random.randint(-60, 60)
+                start_y = 400 + random.randint(-60, 60)
+                end_x = 1100 + random.randint(-60, 60)
+                end_y = 700 + random.randint(-60, 60)
+                duration = random.randint(350, 600)
+                
+                self.eller.insansi_kaydir(start_x, start_y, end_x, end_y, duration_ms=duration)
+                time.sleep(log_normal_suresi(0.8, 1.5))
+                self.eller.insansi_kaydir(end_x, end_y, start_x, start_y, duration_ms=duration)
+                time.sleep(log_normal_suresi(1.2, 2.0))
+            for _ in range(random.randint(1, 3)):
+                x1, y1 = random.randint(600, 1200), random.randint(300, 700)
+                x2 = x1 + random.randint(-400, 400)
+                y2 = y1 + random.randint(-400, 400)
+                self.eller.insansi_kaydir(x1, y1, x2, y2)
+                time.sleep(log_normal_suresi(1.0, 2.5))
+            
+            # %25 ihtimalle zoom tekrarla (zoom-out yaptÄ±ysa zoom-in yap ve tersi)
+            if random.random() < 0.25:
+                pass
+            
+            sehre_don_garanti(self.eller, self.goz, self.log)
+        except Exception as e:
+            self.log(f"Rastgele davranÄ±ÅŸ hatasÄ±: {e}", "GÄ°ZLÄ°")
+
+
+    def rastgele_menu_etkilesimi(self):
+        self.log("Ä°nsansÄ± davranÄ±ÅŸ: MenÃ¼ etkileÅŸimi...", "GÄ°ZLÄ°")
+        menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7)
+        if menu_btn:
+            self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"], genislik=30, yukseklik=40)
+            rastgele_bekle(2.0, 4.0)
+            self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"], genislik=30, yukseklik=40)
+            rastgele_bekle(1.5, 2.5)
+        else:
+            self.eller.insansi_tikla(1000, 500)
+            rastgele_bekle(1.0, 2.0)
+
+    def rastgele_profil_bak(self):
+        self.log("Ä°nsansÄ± davranÄ±ÅŸ: Profil kontrolÃ¼...", "GÄ°ZLÄ°")
+        self.eller.insansi_tikla(75, 60, genislik=40, yukseklik=40)
+        rastgele_bekle(3.0, 6.0)
+        self.eller.insansi_tikla(1800, 60, genislik=30, yukseklik=30)
+        rastgele_bekle(1.0, 2.0)
+
+    def rastgele_sohbet_bak(self):
+        self.log("Ä°nsansÄ± davranÄ±ÅŸ: Sohbet kontrolÃ¼...", "GÄ°ZLÄ°")
+        chat_btn = self.goz.ekranda_resim_bul("ittifak_sohbeti.png", threshold=0.7)
+        if chat_btn:
+            self.eller.insansi_tikla(chat_btn["x"], chat_btn["y"], genislik=50, yukseklik=20)
+            rastgele_bekle(4.0, 8.0)
+            if random.random() < 0.6:
+                self.eller.insansi_kaydir(400, 800, 400, 400)
+                rastgele_bekle(2.0, 4.0)
+            
+            kapat_btn = self.goz.ekranda_resim_bul("sohbet_kapat_butonu.png", threshold=0.7)
+            if kapat_btn:
+                self.eller.insansi_tikla(kapat_btn["x"], kapat_btn["y"])
+            else:
+                self.eller.insansi_tikla(50, 50, genislik=30, yukseklik=30)
+            rastgele_bekle(1.0, 2.0)
+        else:
+            self.log("Sohbet butonu bulunamadÄ±, atlanÄ±yor.", "GÄ°ZLÄ°")
+
+    def rastgele_mail_bak(self):
+        self.log("Ä°nsansÄ± davranÄ±ÅŸ: Mail kontrolÃ¼...", "GÄ°ZLÄ°")
+        menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7)
+        if menu_btn:
+            self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"])
+            rastgele_bekle(1.5, 2.5)
+            self.eller.insansi_tikla(1580, 800, genislik=40, yukseklik=40)
+            rastgele_bekle(3.0, 5.0)
+            self.eller.insansi_tikla(1800, 100, genislik=30, yukseklik=30)
+            rastgele_bekle(1.5, 2.5)
+            self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"])
+            rastgele_bekle(1.0, 2.0)

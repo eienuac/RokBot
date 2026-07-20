@@ -1,0 +1,716 @@
+import ctypes
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(1)
+except:
+    try:
+        ctypes.windll.user32.SetProcessDPIAware()
+    except:
+        pass
+
+import customtkinter as ctk
+import threading
+import json
+import os
+from utils.logger import gui_icin_dinleyici_ekle, log_yaz
+from core.bot_engine import BotMotoru
+
+VARSAYILAN_BINA_KOORD = {
+    "kisla": [790, 645], "okculuk": [575, 800], "suvari": [0, 0], "kusatma": [0, 0],
+    "hastane": [975, 475], "akademi": [330, 413], "belediye": [685, 360],
+    "duvar": [1771, 970], "ciftlik": [985, 755], "kereste": [850, 850],
+    "tas_ocagi": [1453, 386], "altin": [1630, 830], "depo": [960, 210],
+    "kesif_kampi": [1155, 585], "ittifak": [1145, 380], "ticaret": [150, 540],
+    "ahir": [0, 0], "taverna": [460, 547],
+}
+BINA_ISIMLERI = {
+    "belediye": "🏛️ Belediye", "duvar": "🏰 Duvar (Sur)", "taverna": "🍺 Taverna (Han)",
+    "kisla": "⚔️ Kışla", "okculuk": "🏹 Okçuluk", "suvari": "🐎 Süvari", "kusatma": "🪨 Kuşatma",
+    "hastane": "🏥 Hastane", "akademi": "📚 Akademi",
+    "ciftlik": "🍖 Çiftlik", "kereste": "🪵 Kereste", "tas_ocagi": "⛏️ Taş Ocağı",
+    "altin": "💰 Altın Madeni", "depo": "📦 Depo (Ambar)",
+    "kesif_kampi": "🏕️ Keşif Kampı", "ittifak": "🤝 İttifak Merkezi",
+    "ticaret": "🏪 Ticaret Merkezi", "ahir": "🐴 Ahır",
+}
+KAYNAK_SECENEKLER = ["Gıda", "Odun", "Taş", "Altın"]
+
+ctk.set_appearance_mode("dark")
+ctk.set_default_color_theme("blue")
+
+
+class BotApp(ctk.CTk):
+    def __init__(self):
+        super().__init__()
+        self.title("Rise of Kingdoms Bot Manager")
+        self.geometry("1100x800")
+        self.bot_threads = {}
+        self.ayarlar_dosyasi = "settings.json"
+        self._arayuz_olustur()
+        self._ayarlari_yukle()
+        gui_icin_dinleyici_ekle(self.konsola_yaz)
+        try:
+            from web_server import start_web_server
+            start_web_server()
+            log_yaz("Web Dashboard 8000 portunda başlatıldı.", "SİSTEM")
+        except Exception as e:
+            log_yaz(f"Web Dashboard başlatılamadı: {e}", "HATA")
+
+    def _arayuz_olustur(self):
+        self.baslik = ctk.CTkLabel(self, text="⚔️ ROK Bot Manager", font=ctk.CTkFont(size=22, weight="bold"))
+        self.baslik.pack(pady=8)
+        ana = ctk.CTkFrame(self)
+        ana.pack(fill="both", expand=True, padx=15, pady=5)
+        self.tabview = ctk.CTkTabview(ana, width=620)
+        self.tabview.pack(side="left", fill="both", expand=True, padx=(0, 10))
+        self.hesap_tablari = {}
+        for i in range(1, 5):
+            tab = self.tabview.add(f"Hesap {i}")
+            self.hesap_tablari[i] = self._hesap_tab_olustur(tab, i)
+        sag = ctk.CTkFrame(ana, width=420)
+        sag.pack(side="right", fill="both", expand=True)
+        ctk.CTkLabel(sag, text="📋 Canlı Log", font=ctk.CTkFont(weight="bold")).pack(pady=5)
+        self.konsol = ctk.CTkTextbox(sag, font=ctk.CTkFont(family="Consolas", size=10))
+        self.konsol.pack(fill="both", expand=True, padx=8, pady=8)
+        self.konsol.configure(state="disabled")
+
+    def _hesap_tab_olustur(self, tab, idx):
+        w = {}
+        sf = ctk.CTkScrollableFrame(tab)
+        sf.pack(fill="both", expand=True, padx=5, pady=5)
+
+        # ═══ Port ═══
+        r = ctk.CTkFrame(sf, fg_color="transparent"); r.pack(fill="x", pady=2)
+        ctk.CTkLabel(r, text="ADB Port:", width=130, anchor="w").pack(side="left")
+        w["port"] = ctk.CTkEntry(r, placeholder_text="5555", width=100)
+        w["port"].pack(side="left", padx=5)
+
+        # ═══ Kaynaklar ═══
+        r2 = ctk.CTkFrame(sf, fg_color="transparent"); r2.pack(fill="x", pady=2)
+        ctk.CTkLabel(r2, text="1. Kaynak:", width=130, anchor="w").pack(side="left")
+        w["kaynak1"] = ctk.CTkComboBox(r2, values=KAYNAK_SECENEKLER, width=110)
+        w["kaynak1"].pack(side="left", padx=5)
+        ctk.CTkLabel(r2, text="2. Kaynak:", width=80, anchor="w").pack(side="left")
+        w["kaynak2"] = ctk.CTkComboBox(r2, values=["Yok"] + KAYNAK_SECENEKLER, width=110)
+        w["kaynak2"].pack(side="left", padx=5)
+
+        # ═══ RSS Level ═══
+        r3 = ctk.CTkFrame(sf, fg_color="transparent"); r3.pack(fill="x", pady=2)
+        ctk.CTkLabel(r3, text="Kaynak Level:", width=130, anchor="w").pack(side="left")
+        ctk.CTkLabel(r3, text="Min:", width=35).pack(side="left")
+        w["rss_min"] = ctk.CTkEntry(r3, width=45); w["rss_min"].pack(side="left", padx=2)
+        ctk.CTkLabel(r3, text="Max:", width=35).pack(side="left")
+        w["rss_max"] = ctk.CTkEntry(r3, width=45); w["rss_max"].pack(side="left", padx=2)
+
+        # ═══════════════════════════════════════
+        #  KARAKTER SEÇİMİ + PROFİL YÖNETİMİ
+        # ═══════════════════════════════════════
+        ctk.CTkLabel(sf, text="───── 👤 Karakter Profili ─────", font=ctk.CTkFont(size=12, weight="bold")).pack(pady=(10, 3))
+
+        profil_fr = ctk.CTkFrame(sf, fg_color="transparent"); profil_fr.pack(fill="x", pady=2)
+        ctk.CTkLabel(profil_fr, text="Profil:", width=60, anchor="w", font=ctk.CTkFont(weight="bold")).pack(side="left")
+        
+        profil_combo = ctk.CTkComboBox(profil_fr, values=["(Port girin)"], width=140, state="readonly")
+        profil_combo.pack(side="left", padx=5)
+        w["profil_combo"] = profil_combo
+        
+        # Profil listesini sakla (mutable referans)
+        w["_profil_listesi"] = []
+
+        def _profilleri_yukle():
+            """Port'a göre mevcut profilleri bul ve combo'yu güncelle."""
+            port = w["port"].get().strip()
+            if not port:
+                profil_combo.configure(values=["(Port girin)"])
+                profil_combo.set("(Port girin)")
+                w["_profil_listesi"].clear()
+                return
+            
+            profiller = []
+            try:
+                for d in os.listdir("."):
+                    if d.startswith(f"char_state_{port}_") and d.endswith(".json"):
+                        profiller.append(d.replace(f"char_state_{port}_", "").replace(".json", ""))
+            except: pass
+            
+            if not profiller:
+                profiller = ["varsayilan"]
+            
+            w["_profil_listesi"].clear()
+            w["_profil_listesi"].extend(profiller)
+            profil_combo.configure(values=profiller)
+            
+            # Aktif karakteri seç
+            aktif = "varsayilan"
+            cf = f"character_state_{port}.json"
+            if os.path.exists(cf):
+                try:
+                    with open(cf, 'r', encoding='utf-8') as f:
+                        aktif = json.load(f).get("aktif_karakter", profiller[0])
+                except: pass
+            
+            if aktif in profiller:
+                profil_combo.set(aktif)
+            else:
+                profil_combo.set(profiller[0])
+            
+            _profil_degisti(profil_combo.get())
+
+        def _yeni_profil():
+            dialog = ctk.CTkInputDialog(text="Yeni profil adı (boşluksuz, İngilizce):", title="Yeni Profil")
+            ad = dialog.get_input()
+            if ad:
+                ad = ad.strip().replace(" ", "_")
+                if ad and ad not in w["_profil_listesi"]:
+                    w["_profil_listesi"].append(ad)
+                    profil_combo.configure(values=w["_profil_listesi"])
+                    profil_combo.set(ad)
+                    _profil_degisti(ad)
+
+        def _profili_adlandir():
+            eski_ad = profil_combo.get().strip()
+            if not eski_ad: return
+            port = w["port"].get().strip()
+            dialog = ctk.CTkInputDialog(text=f"'{eski_ad}' için yeni ad:", title="Yeniden Adlandır")
+            yeni_ad = dialog.get_input()
+            if yeni_ad:
+                yeni_ad = yeni_ad.strip().replace(" ", "_")
+                if yeni_ad == eski_ad: return
+                if yeni_ad in w["_profil_listesi"]:
+                    log_yaz(f"'{yeni_ad}' zaten var!", "HATA"); return
+                
+                eski_json = f"char_state_{port}_{eski_ad}.json"
+                yeni_json = f"char_state_{port}_{yeni_ad}.json"
+                if os.path.exists(eski_json):
+                    try: os.rename(eski_json, yeni_json)
+                    except: pass
+                
+                eski_png = os.path.join("vision", "templates", "karakterler", f"{eski_ad}.png")
+                yeni_png = os.path.join("vision", "templates", "karakterler", f"{yeni_ad}.png")
+                if os.path.exists(eski_png):
+                    try: os.rename(eski_png, yeni_png)
+                    except: pass
+                
+                i = w["_profil_listesi"].index(eski_ad)
+                w["_profil_listesi"][i] = yeni_ad
+                profil_combo.configure(values=w["_profil_listesi"])
+                profil_combo.set(yeni_ad)
+                
+                cf = f"character_state_{port}.json"
+                if os.path.exists(cf):
+                    try:
+                        with open(cf, 'r', encoding='utf-8') as f:
+                            d = json.load(f)
+                        if d.get("aktif_karakter") == eski_ad:
+                            d["aktif_karakter"] = yeni_ad
+                            with open(cf, 'w', encoding='utf-8') as f:
+                                json.dump(d, f)
+                    except: pass
+                log_yaz(f"Profil '{eski_ad}' → '{yeni_ad}'", "BAŞARILI")
+
+        def _profili_sil():
+            ad = profil_combo.get().strip()
+            port = w["port"].get().strip()
+            if not ad or not port: return
+            if len(w["_profil_listesi"]) <= 1:
+                log_yaz("Tek profil silinemez!", "HATA"); return
+            
+            json_d = f"char_state_{port}_{ad}.json"
+            if os.path.exists(json_d):
+                try: os.remove(json_d)
+                except: pass
+            png_d = os.path.join("vision", "templates", "karakterler", f"{ad}.png")
+            if os.path.exists(png_d):
+                try: os.remove(png_d)
+                except: pass
+            
+            w["_profil_listesi"].remove(ad)
+            profil_combo.configure(values=w["_profil_listesi"])
+            profil_combo.set(w["_profil_listesi"][0])
+            _profil_degisti(w["_profil_listesi"][0])
+            log_yaz(f"Profil '{ad}' silindi.", "BAŞARILI")
+
+        ctk.CTkButton(profil_fr, text="+ Yeni", width=55, fg_color="#2980b9", command=_yeni_profil).pack(side="left", padx=3)
+        ctk.CTkButton(profil_fr, text="✏️", width=30, fg_color="#e67e22", command=_profili_adlandir).pack(side="left", padx=2)
+        ctk.CTkButton(profil_fr, text="🗑️", width=30, fg_color="#c0392b", command=_profili_sil).pack(side="left", padx=2)
+        ctk.CTkButton(profil_fr, text="🔄", width=30, fg_color="#16a085", command=_profilleri_yukle).pack(side="left", padx=2)
+
+        # ═══════════════════════════════════════
+        #  KARAKTER BAZLI COOLDOWN & MODÜL AYARLARI
+        # ═══════════════════════════════════════
+        
+        # Dinamik içerik alanı (profil değişince güncellenir)
+        ayar_frame = ctk.CTkFrame(sf)
+        ayar_frame.pack(fill="x", padx=2, pady=5)
+        
+        # Widget referanslarını saklayacak dict
+        w["_char_widgets"] = {}
+
+        def _ayar_icerigini_olustur():
+            """Karakter ayar widget'larını oluşturur."""
+            # Önceki içeriği temizle
+            for child in ayar_frame.winfo_children():
+                child.destroy()
+            w["_char_widgets"].clear()
+
+            cw = w["_char_widgets"]  # kısa referans
+
+            ctk.CTkLabel(ayar_frame, text="── Cooldown Ayarları ──", font=ctk.CTkFont(size=11, weight="bold")).pack(pady=(5, 2))
+
+            def cd_satir(ebeveyn, etiket, mod_key, cd_key, varsayilan_cd):
+                fr = ctk.CTkFrame(ebeveyn, fg_color="transparent"); fr.pack(fill="x", pady=1)
+                var = ctk.BooleanVar(value=True)
+                ctk.CTkCheckBox(fr, text=etiket, variable=var, width=195).pack(side="left")
+                cw[f"chk_{mod_key}"] = var
+                ctk.CTkLabel(fr, text="Cooldown:", width=68).pack(side="left")
+                entry = ctk.CTkEntry(fr, width=50, placeholder_text=str(varsayilan_cd))
+                entry.insert(0, str(varsayilan_cd))
+                entry.pack(side="left", padx=2)
+                ctk.CTkLabel(fr, text="dk").pack(side="left")
+                cw[f"cd_{cd_key}"] = entry
+
+            cd_satir(ayar_frame, "📦 Otomatik Toplama", "rss_aktif", "rss", 30)
+            cd_satir(ayar_frame, "⚔️ Asker Eğitimi", "egitim_aktif", "egitim", 40)
+            cd_satir(ayar_frame, "🏗️ Bina Yükseltme", "bina_aktif", "bina", 1)
+            cd_satir(ayar_frame, "🏥 Otomatik Hastane", "hastane_aktif", "hastane", 15)
+            cd_satir(ayar_frame, "👥 Karakter Döngüsü", "karakter_dongusu", "karakter", 10)
+            cd_satir(ayar_frame, "😴 Dinamik Mola", "yorgunluk_aktif", "mola", 45)
+            cd_satir(ayar_frame, "📋 Görevleri Al", "gorev_aktif", "gorev", 60)
+
+            ctk.CTkLabel(ayar_frame, text="── Sürekli Görevler ──", font=ctk.CTkFont(size=11, weight="bold")).pack(pady=(8, 2))
+
+            def mod_satir(ebeveyn, etiket, mod_key):
+                fr = ctk.CTkFrame(ebeveyn, fg_color="transparent"); fr.pack(fill="x", pady=1)
+                var = ctk.BooleanVar(value=True)
+                ctk.CTkCheckBox(fr, text=etiket, variable=var, width=195).pack(side="left")
+                cw[f"chk_{mod_key}"] = var
+
+            mod_satir(ayar_frame, "🔭 Otomatik Keşifçi", "kesif_aktif")
+            
+            # Barbar (level ayarı ile)
+            barbar_fr = ctk.CTkFrame(ayar_frame, fg_color="transparent"); barbar_fr.pack(fill="x", pady=1)
+            barbar_var = ctk.BooleanVar(value=True)
+            ctk.CTkCheckBox(barbar_fr, text="⚔️ Otomatik Barbar", variable=barbar_var, width=195).pack(side="left")
+            cw["chk_barbar_aktif"] = barbar_var
+            ctk.CTkLabel(barbar_fr, text="Level:", width=45).pack(side="left")
+            barbar_level = ctk.CTkEntry(barbar_fr, width=45, placeholder_text="6")
+            barbar_level.insert(0, "6")
+            barbar_level.pack(side="left", padx=2)
+            cw["barbar_level"] = barbar_level
+
+        _ayar_icerigini_olustur()
+
+        def _profil_degisti(secili):
+            """Seçili profil değiştiğinde ayarları yükle."""
+            port = w["port"].get().strip()
+            if not port or not secili or secili == "(Port girin)": return
+            
+            dosya = f"char_state_{port}_{secili}.json"
+            data = {}
+            if os.path.exists(dosya):
+                try:
+                    with open(dosya, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                except: pass
+            
+            cw = w["_char_widgets"]
+            if not cw: return
+            
+            # Modülleri yükle
+            m = data.get("moduller", {})
+            for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
+                         "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif"]:
+                chk = cw.get(f"chk_{key}")
+                if chk: chk.set(m.get(key, True))
+            
+            # Cooldownları yükle
+            cd = data.get("cooldownlar", {})
+            cd_defaults = {"rss": 30, "egitim": 40, "bina": 1, "karakter": 10, "mola": 45, "gorev": 60, "hastane": 15}
+            for key, default in cd_defaults.items():
+                entry = cw.get(f"cd_{key}")
+                if entry:
+                    entry.delete(0, "end")
+                    entry.insert(0, str(cd.get(f"{key}_dk", default)))
+            
+            # Barbar level
+            bl_entry = cw.get("barbar_level")
+            if bl_entry:
+                bl_entry.delete(0, "end")
+                bl_entry.insert(0, str(data.get("barbar_level", 6)))
+            
+            # Aktif karakter kaydet
+            cf = f"character_state_{port}.json"
+            try:
+                with open(cf, 'w', encoding='utf-8') as f:
+                    json.dump({"aktif_karakter": secili}, f)
+            except: pass
+
+        profil_combo.configure(command=_profil_degisti)
+
+        # Port değiştiğinde profilleri güncelle
+        def _port_degisti(event=None):
+            self.after(100, _profilleri_yukle)
+        w["port"].bind("<FocusOut>", _port_degisti)
+        w["port"].bind("<Return>", _port_degisti)
+
+        # ═══ Araçlar ═══
+        ctk.CTkLabel(sf, text="─── Araçlar ───", font=ctk.CTkFont(size=11)).pack(pady=(8, 2))
+        btn_fr = ctk.CTkFrame(sf, fg_color="transparent"); btn_fr.pack(fill="x", pady=3)
+        ctk.CTkButton(btn_fr, text="🏗️ Bina Koordinatları", width=185, fg_color="#2c3e50",
+                      command=lambda i=idx: self._bina_koord_ac(i)).pack(side="left", padx=3)
+        ctk.CTkButton(btn_fr, text="🏢 Bina Seviyeleri", width=185, fg_color="#2c3e50",
+                      command=lambda i=idx: self._bina_seviyeleri_ac(i)).pack(side="right", padx=3)
+
+        btn_fr2 = ctk.CTkFrame(sf, fg_color="transparent"); btn_fr2.pack(fill="x", pady=5)
+        w["btn_baslat"] = ctk.CTkButton(btn_fr2, text="▶ BAŞLAT", fg_color="#27ae60", width=185,
+                                         command=lambda i=idx: self.botu_baslat(i))
+        w["btn_baslat"].pack(side="left", padx=3)
+        w["btn_durdur"] = ctk.CTkButton(btn_fr2, text="⏹ DURDUR", fg_color="#e74c3c", width=185,
+                                         state="disabled", command=lambda i=idx: self.botu_durdur(i))
+        w["btn_durdur"].pack(side="right", padx=3)
+
+        # Kaydetme helper fonksiyonu
+        def _char_kaydet():
+            """Aktif profil ayarlarını diske kaydet."""
+            port = w["port"].get().strip()
+            secili = profil_combo.get().strip()
+            if not port or not secili or secili == "(Port girin)": return
+            
+            cw = w["_char_widgets"]
+            if not cw: return
+            
+            dosya = f"char_state_{port}_{secili}.json"
+            data = {}
+            if os.path.exists(dosya):
+                try:
+                    with open(dosya, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                except: pass
+            
+            # Modüller
+            data["moduller"] = {}
+            for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
+                         "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif"]:
+                chk = cw.get(f"chk_{key}")
+                if chk: data["moduller"][key] = chk.get()
+            
+            # Cooldownlar
+            data["cooldownlar"] = {}
+            for key in ["rss", "egitim", "bina", "karakter", "mola", "gorev", "hastane"]:
+                entry = cw.get(f"cd_{key}")
+                if entry:
+                    try: data["cooldownlar"][f"{key}_dk"] = int(entry.get())
+                    except: pass
+            
+            # Barbar level
+            bl = cw.get("barbar_level")
+            if bl:
+                try: data["barbar_level"] = int(bl.get())
+                except: data["barbar_level"] = 6
+            
+            with open(dosya, 'w', encoding='utf-8') as f:
+                json.dump(data, f, indent=2, ensure_ascii=False)
+
+        w["_char_kaydet"] = _char_kaydet
+        w["_profilleri_yukle"] = _profilleri_yukle
+
+        return w
+
+    def _bina_koord_ac(self, idx):
+        port = self.hesap_tablari[idx]["port"].get()
+        if not port:
+            log_yaz("Port girilmedi!", "HATA"); return
+
+        bina_koord = self._bina_koord_yukle(port)
+        
+        # Koordinat Listesi Penceresi (Genişletilmiş, referans resimli)
+        pencere = ctk.CTkToplevel(self)
+        pencere.title(f"Bina Editörü — {port}")
+        pencere.geometry("1100x680")
+        pencere.grab_set()
+        pencere.resizable(False, False)
+
+        # Main frame
+        main_fr = ctk.CTkFrame(pencere, fg_color="transparent")
+        main_fr.pack(fill="both", expand=True, padx=10, pady=10)
+
+        # ─── Sol Taraf: Koordinat Girişleri ───
+        left_fr = ctk.CTkFrame(main_fr, width=400)
+        left_fr.pack(side="left", fill="y", padx=(0, 10))
+
+        ctk.CTkLabel(left_fr, text="Bina Koordinatları", font=ctk.CTkFont(size=16, weight="bold")).pack(pady=10)
+        
+        sf = ctk.CTkScrollableFrame(left_fr, width=350, height=500)
+        sf.pack(fill="both", expand=True, padx=5, pady=5)
+
+        header = ctk.CTkFrame(sf, fg_color="transparent")
+        header.pack(fill="x")
+        ctk.CTkLabel(header, text="Bina Adı", width=140, anchor="w", font=ctk.CTkFont(weight="bold")).pack(side="left")
+        ctk.CTkLabel(header, text="X", width=80, font=ctk.CTkFont(weight="bold")).pack(side="left")
+        ctk.CTkLabel(header, text="Y", width=80, font=ctk.CTkFont(weight="bold")).pack(side="left")
+
+        entries = {}
+        for bina_adi, isim in BINA_ISIMLERI.items():
+            fr = ctk.CTkFrame(sf, fg_color="transparent"); fr.pack(fill="x", pady=4)
+            ctk.CTkLabel(fr, text=isim, width=140, anchor="w").pack(side="left")
+            
+            xy = bina_koord.get(bina_adi, VARSAYILAN_BINA_KOORD.get(bina_adi, [0, 0]))
+            
+            ex = ctk.CTkEntry(fr, width=70)
+            ex.insert(0, str(xy[0]))
+            ex.pack(side="left", padx=5)
+            
+            ey = ctk.CTkEntry(fr, width=70)
+            ey.insert(0, str(xy[1]))
+            ey.pack(side="left", padx=5)
+            
+            entries[bina_adi] = (ex, ey)
+
+        def tumunu_kaydet():
+            yeni_koord = {}
+            try:
+                for b_adi, (ex, ey) in entries.items():
+                    x = int(ex.get())
+                    y = int(ey.get())
+                    yeni_koord[b_adi] = [x, y]
+                
+                self._bina_koord_kaydet(port, yeni_koord)
+                log_yaz(f"Koordinatlar manuel kaydedildi (Port {port})", "BAŞARILI")
+                pencere.destroy()
+            except ValueError:
+                log_yaz("Lütfen sadece sayısal değerler girin!", "HATA")
+
+        bf = ctk.CTkFrame(left_fr, fg_color="transparent")
+        bf.pack(fill="x", side="bottom", pady=15)
+        ctk.CTkButton(bf, text="💾 Kaydet", fg_color="#27ae60", command=tumunu_kaydet).pack(side="left", expand=True, padx=10)
+        ctk.CTkButton(bf, text="✖ İptal", fg_color="#e74c3c", command=pencere.destroy).pack(side="right", expand=True, padx=10)
+
+        # ─── Sağ Taraf: Referans Görsel ───
+        right_fr = ctk.CTkFrame(main_fr)
+        right_fr.pack(side="right", fill="both", expand=True)
+        
+        ctk.CTkLabel(right_fr, text="Köy Düzeni Referansı", font=ctk.CTkFont(size=16, weight="bold")).pack(pady=10)
+        
+        img_path = "referans_koy.jpg"
+        if os.path.exists(img_path):
+            try:
+                from PIL import Image
+                img = Image.open(img_path)
+                # Orijinal oranları koruyarak ekrana sığacak boyuta getir (yaklaşık 650x365)
+                img_ctk = ctk.CTkImage(light_image=img, dark_image=img, size=(650, 365))
+                lbl = ctk.CTkLabel(right_fr, text="", image=img_ctk)
+                lbl.pack(expand=True, pady=10)
+                
+                bilgi = ("👆 Yukarıdaki referans görsele bakarak köyünüzü dizayn ediniz ve\n"
+                         "sol tarafa binaların yeni koordinatlarını giriniz.\n"
+                         "(Kullanılmayan/Kapalı binalar için 0, 0 giriniz)")
+                ctk.CTkLabel(right_fr, text=bilgi, text_color="gray", font=ctk.CTkFont(size=12)).pack(pady=10)
+            except Exception as e:
+                ctk.CTkLabel(right_fr, text=f"Görsel yüklenemedi: {e}", text_color="red").pack(expand=True)
+        else:
+            ctk.CTkLabel(right_fr, text="referans_koy.jpg bulunamadı.\n(Lütfen resmi ana dizine ekleyin)", text_color="red").pack(expand=True)
+
+    def _bina_koord_dosyasi(self, port):
+        return f"bina_koord_{port}.json"
+
+    def _bina_koord_yukle(self, port):
+        dosya = self._bina_koord_dosyasi(port)
+        if os.path.exists(dosya):
+            try:
+                with open(dosya, 'r', encoding='utf-8') as f:
+                    return json.load(f)
+            except: pass
+        return dict(VARSAYILAN_BINA_KOORD)
+
+    def _bina_koord_kaydet(self, port, veri):
+        dosya = self._bina_koord_dosyasi(port)
+        with open(dosya, 'w', encoding='utf-8') as f:
+            json.dump(veri, f, indent=2)
+
+    def _bina_seviyeleri_ac(self, index):
+        """Aktif karakter profili için bina seviyeleri düzenleme penceresi."""
+        port = self.hesap_tablari[index]["port"].get()
+        if not port:
+            log_yaz(f"Port girilmedi!", "HATA"); return
+        
+        # Aktif profili bul
+        aktif = "varsayilan"
+        cf = f"character_state_{port}.json"
+        if os.path.exists(cf):
+            try:
+                with open(cf, 'r', encoding='utf-8') as f:
+                    aktif = json.load(f).get("aktif_karakter", "varsayilan")
+            except: pass
+        
+        pencere = ctk.CTkToplevel(self)
+        pencere.title(f"Bina Seviyeleri — {aktif} (Port {port})")
+        pencere.geometry("400x650"); pencere.grab_set(); pencere.resizable(False, False)
+
+        ctk.CTkLabel(pencere, text=f"── 🏢 Bina Seviyeleri ({aktif}) ──", font=ctk.CTkFont(size=14, weight="bold")).pack(pady=10)
+
+        bina_isimleri = {
+            "Belediye_Binasi": "🏛️ Belediye", "Duvar": "🧱 Duvar", "Taverna": "🍺 Taverna",
+            "Tas_Ocagi": "⛏️ Taş Ocağı", "Hastane": "🏥 Hastane", "Kisla": "⚔️ Kışla",
+            "Ciftlik": "🌾 Çiftlik", "Kesif_Kampi": "🔭 Keşif Kampı", "Depo": "📦 Depo",
+            "Akademi": "📚 Akademi", "Okculuk_Alani": "🏹 Okçuluk", "Kereste_Fabrikasi": "🪵 Kereste",
+            "Altin_Madeni": "🪙 Altın Madeni", "Ittifak_Merkezi": "🤝 İttifak Merkezi",
+            "Ticaret_Merkezi": "🏪 Ticaret Merkezi", "Kusatma_Atolyesi": "🪨 Kuşatma Atölyesi",
+            "Ahir": "🐴 Ahır (Süvari)",
+        }
+        seviye_entries = {}
+        sf = ctk.CTkScrollableFrame(pencere, height=450)
+        sf.pack(fill="both", expand=True, padx=10, pady=5)
+        
+        # Mevcut verileri yükle
+        dosya = f"char_state_{port}_{aktif}.json"
+        data = {}
+        if os.path.exists(dosya):
+            try:
+                with open(dosya, 'r', encoding='utf-8') as f: data = json.load(f)
+            except: pass
+        
+        for kod, isim in bina_isimleri.items():
+            satir = ctk.CTkFrame(sf, fg_color="transparent"); satir.pack(fill="x", padx=5, pady=2)
+            ctk.CTkLabel(satir, text=isim, width=200, anchor="w").pack(side="left")
+            entry = ctk.CTkEntry(satir, width=60); entry.pack(side="right", padx=5)
+            entry.insert(0, str(data.get("seviyeler", {}).get(kod, 1)))
+            seviye_entries[kod] = entry
+
+        def kaydet():
+            # Mevcut dosyayı oku (modüller/cooldownlar vs kaybolmasın)
+            dosya = f"char_state_{port}_{aktif}.json"
+            mevcut = {}
+            if os.path.exists(dosya):
+                try:
+                    with open(dosya, 'r', encoding='utf-8') as f: mevcut = json.load(f)
+                except: pass
+            
+            mevcut["seviyeler"] = {k: int(e.get()) if e.get().isdigit() else 1 for k, e in seviye_entries.items()}
+            
+            with open(dosya, 'w', encoding='utf-8') as f:
+                json.dump(mevcut, f, indent=2, ensure_ascii=False)
+            
+            log_yaz(f"Bina seviyeleri '{aktif}' için kaydedildi!", "BAŞARILI")
+            pencere.destroy()
+
+        bf = ctk.CTkFrame(pencere, fg_color="transparent"); bf.pack(fill="x", side="bottom", pady=10)
+        ctk.CTkButton(bf, text="💾 Kaydet", fg_color="#27ae60", command=kaydet).pack(side="left", expand=True, padx=10)
+        ctk.CTkButton(bf, text="✖ İptal", fg_color="#e74c3c", command=pencere.destroy).pack(side="right", expand=True, padx=10)
+
+    def _w_int(self, widget, varsayilan):
+        try: return int(widget.get())
+        except: return varsayilan
+
+    def _ayarlari_topla(self, idx):
+        w = self.hesap_tablari[idx]
+        port = w["port"].get()
+        k2 = w["kaynak2"].get()
+        cw = w.get("_char_widgets", {})
+        
+        # Modülleri karakter widget'larından oku
+        moduller = {}
+        for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
+                     "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif"]:
+            chk = cw.get(f"chk_{key}")
+            moduller[key] = bool(chk.get()) if chk else True
+        
+        # Cooldownları karakter widget'larından oku
+        cooldownlar = {}
+        cd_defaults = {"rss": 30, "egitim": 40, "bina": 1, "karakter": 10, "mola": 45, "gorev": 60, "hastane": 15}
+        for key, default in cd_defaults.items():
+            entry = cw.get(f"cd_{key}")
+            try: cooldownlar[f"{key}_dk"] = int(entry.get()) if entry else default
+            except: cooldownlar[f"{key}_dk"] = default
+        
+        # Barbar level
+        bl = cw.get("barbar_level")
+        try: barbar_level = int(bl.get()) if bl else 6
+        except: barbar_level = 6
+        
+        return {
+            "id": str(idx), "name": f"Hesap {idx}", "port": port,
+            "moduller": moduller,
+            "cooldownlar": cooldownlar,
+            "rss_ayarlari": {
+                "hedef_kaynak":   w["kaynak1"].get().lower(),
+                "hedef_kaynak_2": "" if k2 == "Yok" else k2.lower(),
+                "min_level":      self._w_int(w["rss_min"], 2),
+                "max_level":      self._w_int(w["rss_max"], 5),
+            },
+            "bina_koordinatlari": self._bina_koord_yukle(port),
+            "barbar_level": barbar_level,
+        }
+
+    def _ayarlari_kaydet(self):
+        accounts = [self._ayarlari_topla(i) for i in range(1, 5)]
+        with open(self.ayarlar_dosyasi, 'w', encoding='utf-8') as f:
+            json.dump({"accounts": accounts}, f, indent=2, ensure_ascii=False)
+
+    def _ayarlari_yukle(self):
+        if not os.path.exists(self.ayarlar_dosyasi): return
+        try:
+            with open(self.ayarlar_dosyasi, 'r', encoding='utf-8') as f:
+                data = json.load(f)
+        except: return
+        for i, acc in enumerate(data.get("accounts", []), 1):
+            if i > 4: break
+            w = self.hesap_tablari[i]
+            w["port"].insert(0, acc.get("port", ""))
+            rss_a = acc.get("rss_ayarlari", acc.get("toplama_ayarlari", {}))
+            w["kaynak1"].set(rss_a.get("hedef_kaynak", "gıda").capitalize())
+            k2 = rss_a.get("hedef_kaynak_2", "") or rss_a.get("hedef_kaynak_2", "")
+            w["kaynak2"].set(k2.capitalize() if k2 else "Yok")
+            w["rss_min"].delete(0, "end"); w["rss_min"].insert(0, str(rss_a.get("min_level", 2)))
+            w["rss_max"].delete(0, "end"); w["rss_max"].insert(0, str(rss_a.get("max_level", 5)))
+            
+            # Port yüklendikten sonra profilleri yükle (karakter bazlı ayarlar otomatik gelir)
+            yukle_fn = w.get("_profilleri_yukle")
+            if yukle_fn:
+                self.after(200, yukle_fn)
+
+    def botu_baslat(self, idx):
+        # Karakter ayarlarını diske kaydet
+        w = self.hesap_tablari[idx]
+        char_kaydet = w.get("_char_kaydet")
+        if char_kaydet:
+            char_kaydet()
+        
+        self._ayarlari_kaydet()
+        ayar = self._ayarlari_topla(idx)
+        port = ayar["port"]
+        if not port:
+            log_yaz(f"Hesap {idx}: Port girilmedi!", "HATA"); return
+        stop_event = threading.Event()
+        thread = threading.Thread(target=self._motor_thread, args=(ayar, stop_event, idx), daemon=True)
+        self.bot_threads[idx] = {"thread": thread, "stop_event": stop_event}
+        w["btn_baslat"].configure(state="disabled")
+        w["btn_durdur"].configure(state="normal")
+        thread.start()
+        log_yaz(f"Hesap {idx} (Port {port}) başlatıldı.", "SİSTEM")
+
+    def _motor_thread(self, ayar, stop_event, idx):
+        motor = BotMotoru(ayar)
+        motor.calistir(stop_event=stop_event)
+        self.after(0, lambda: self._bot_durdu(idx))
+
+    def botu_durdur(self, idx):
+        if idx in self.bot_threads:
+            self.bot_threads[idx]["stop_event"].set()
+            self.hesap_tablari[idx]["btn_durdur"].configure(state="disabled")
+
+    def _bot_durdu(self, idx):
+        w = self.hesap_tablari[idx]
+        w["btn_baslat"].configure(state="normal")
+        w["btn_durdur"].configure(state="disabled")
+
+    def konsola_yaz(self, mesaj):
+        self.after(0, self._konsola_yaz_safe, mesaj)
+
+    def _konsola_yaz_safe(self, mesaj):
+        self.konsol.configure(state="normal")
+        self.konsol.insert("end", mesaj + "\n")
+        self.konsol.see("end")
+        self.konsol.configure(state="disabled")
+
+
+if __name__ == "__main__":
+    app = BotApp()
+    app.mainloop()

@@ -1,0 +1,29 @@
+{
+  "gecmis": [
+    {
+      "bina": "Kesif_Kampi",
+      "zaman": "2026-04-17 00:41:41"
+    }
+  ],
+  "aktif_insaat": {
+    "bina": "Kesif_Kampi",
+    "zaman": "2026-04-17 00:41:41"
+  },
+  "seviyeler": {
+    "Belediye_Binasi": 14,
+    "Duvar": 14,
+    "Taverna": 14,
+    "Tas_Ocagi": 14,
+    "Hastane": 10,
+    "Kisla": 7,
+    "Ciftlik": 7,
+    "Kesif_Kampi": 9,
+    "Depo": 11,
+    "Ittifak_Merkezi": 13,
+    "Akademi": 14,
+    "Okculuk_Alani": 12,
+    "Kereste_Fabrikasi": 12,
+    "Ticaret_Merkezi": 13,
+    "Altin_Madeni": 1
+  }
+}

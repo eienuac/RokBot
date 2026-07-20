@@ -1,0 +1,11 @@
+# Rise of Kingdoms Bot - Agent Rules
+
+Lütfen geliştirme yapmadan, hata ayıklamadan veya yeni görevler eklemeden önce kök dizindeki [agent_instructions.md](file:///c:/riseofkingdom/agent_instructions.md) dosyasını tamamen okuyun ve oradaki yönergelere uyun.
+
+## Temel Kurallar Özet
+1. **Çözünürlük:** Tüm ekran koordinatları **1920x1080** çözünürlüğüne göre ayarlanmalıdır.
+2. **Tıklama:** Tıklama işlemleri için doğrudan ADB yerine `self.eller.insansi_tikla(x, y, w, h)` kullanılmalıdır.
+3. **Kaydırma:** Kaydırma işlemleri için `self.eller.insansi_kaydir(x1, y1, x2, y2)` kullanılmalıdır (Bezier eğrisi).
+4. **Zamanlama:** Sabit `time.sleep` yerine insansı ve rastgele bekleme süreleri (`utils.humanizer` veya `random.uniform`) tercih edilmelidir.
+5. **Durdurulabilirlik:** Her döngüde `stop_event.is_set()` kontrolü yapılmalıdır.
+6. **Ekran/Şehir Durumu:** Şehirde mi haritada mı olunduğu `self.goz.sehirde_miyim()` ile kontrol edilmeli, işlemler sonrası güvenli durum olan şehre dönmek için `utils.navigation.sehre_don_garanti` kullanılmalıdır.
