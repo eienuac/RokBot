@@ -37,7 +37,12 @@ KOMUTLAR = [
     ("baslat", "Botu başlat — /baslat 2"),
     ("durdur", "Botu durdur — /durdur 2"),
     ("geri_cagir", "Toplayan kıtaları geri çağır (bot dururken)"),
+    ("pc_kapat", "Botları durdurup bilgisayarı kapatır (onay ister)"),
+    ("kapatma_iptal", "Bilgisayar kapatmayı iptal eder"),
 ]
+
+PC_KAPATMA_ONAY_SN = 60     # /pc_kapat'tan sonra "evet" için süre
+PC_KAPATMA_GECIKME_SN = 60  # Onaydan sonra bilgisayarın kapanmasına kalan süre (bu arada /kapatma_iptal)
 
 # Üst bardaki kaynak bölgeleri (1920x1080, test_ocr/bolgeler.json ile aynı)
 KAYNAK_BOLGELERI = [
@@ -79,6 +84,7 @@ class TelegramKontrol:
         self.thread = None
         self.offset = None
         self.mesgul = set()  # Telegram'dan tıklama yapan iş süren hesaplar
+        self.kapatma_onay_zamani = None  # /pc_kapat yazıldığı an; "evet" bu süre içinde gelirse kapatılır
 
     def log(self, mesaj, tur="BİLGİ"):
         log_yaz(mesaj, tur, etiket="Telegram")
@@ -287,8 +293,43 @@ class TelegramKontrol:
                 self.app.after(0, lambda: self.app.botu_durdur(idx))
                 self.mesaj(f"⏹ Hesap {idx} durduruluyor (elindeki işi bitirince durur).")
 
+        elif komut == "pc_kapat":
+            self.kapatma_onay_zamani = time.time()
+            self.mesaj(f"⚠️ Botlar durdurulup bilgisayar kapatılacak. Onaylamak için {PC_KAPATMA_ONAY_SN} sn içinde evet yaz.")
+
+        elif komut == "evet":
+            if self.kapatma_onay_zamani is None or time.time() - self.kapatma_onay_zamani > PC_KAPATMA_ONAY_SN:
+                self.kapatma_onay_zamani = None
+                self.mesaj("Onay bekleyen bir işlem yok. Bilgisayarı kapatmak için önce /pc_kapat")
+                return
+            self.kapatma_onay_zamani = None
+            self._bilgisayari_kapat()
+
+        elif komut == "kapatma_iptal":
+            self.kapatma_onay_zamani = None
+            sonuc = subprocess.run(["shutdown", "/a"], capture_output=True, text=True,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+            if sonuc.returncode == 0:
+                self.log("Bilgisayar kapatma Telegram'dan iptal edildi.", "BİLGİ")
+                self.mesaj("✅ Bilgisayar kapatma iptal edildi. Botlar durmuş durumda, istersen /baslat ile başlat.")
+            else:
+                self.mesaj("İptal edilecek bir kapatma yok.")
+
         else:
             self.mesaj("Bilinmeyen komut. /yardim")
+
+    def _bilgisayari_kapat(self):
+        """Çalışan botları durdurur, bilgisayarı PC_KAPATMA_GECIKME_SN sonra kapatır (bu sürede /kapatma_iptal)."""
+        for i in range(1, 5):
+            if self._bot_calisiyor_mu(i):
+                self.app.after(0, lambda i=i: self.app.botu_durdur(i))
+        sonuc = subprocess.run(["shutdown", "/s", "/t", str(PC_KAPATMA_GECIKME_SN), "/c", "ROK Bot: Telegram'dan kapatildi"],
+                               capture_output=True, text=True, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        if sonuc.returncode == 0:
+            self.log(f"Bilgisayar Telegram komutuyla {PC_KAPATMA_GECIKME_SN} sn sonra kapanacak.", "UYARI")
+            self.mesaj(f"🔌 Botlar durduruluyor, bilgisayar {PC_KAPATMA_GECIKME_SN} sn sonra kapanacak. Vazgeçersen /kapatma_iptal")
+        else:
+            self.mesaj(f"❌ Kapatma komutu çalışmadı: {(sonuc.stderr or sonuc.stdout).strip()[:200]}")
 
     def _tiklamali_is(self, idx, komut):
         """Haritaya/şehre geçip görüntü yollar. Bot çalışırken tıklama yapılmaz (bot ile çakışır)."""
