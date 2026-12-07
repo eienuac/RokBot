@@ -7,7 +7,7 @@ from utils.logger import log_yaz
 from utils.humanizer import rastgele_bekle, log_normal_suresi
 from vision.screen_reader import EkranOkuyucu
 from core.adb_client import EmulatorBaglantisi
-from utils.navigation import sehre_don_garanti
+from utils.navigation import sehre_don_garanti, kapatma_butonu_bul
 
 
 class KaynakToplayici:
@@ -107,15 +107,16 @@ class KaynakToplayici:
         """Paneldeki 'Seviye: N' yazısını OCR ile okur. Yazı kaydırıcıyla birlikte kaydığı için
         - ve + butonları arasındaki satırın tamamı taranır. Okunamazsa None döner."""
         eksi, arti = self.eksi_koord, self.arti_koord
-        for deneme in range(2):  # OCR bazen boş döner (animasyon vb.), bir kez daha dene
+        for deneme in range(4):  # Panel açılırken / harita yüklenirken OCR boş dönebilir, birkaç kez dene
             if deneme > 0:
                 time.sleep(0.6)
             self.goz.ekran_goruntusu_al(force=True)  # OCR eski (önbellekteki) ekranı okumasın
-            metin = self.goz.bolgesel_yazi_oku(eksi[0] - 30, eksi[1] - 62, arti[0] + 30, eksi[1] - 20, lang='tur') or ""
-            # Önce "Seviye: N" kalıbı, yoksa satırdaki ilk sayı
-            bulunan = re.search(r'[Ss]e\w*\W{0,3}(\d+)', metin) or re.search(r'(\d+)', metin)
+            # lang='eng': Türkçe model "6" rakamını sık sık "b" okuyor (canlı testte 4/4), İngilizce okumuyor
+            metin = self.goz.bolgesel_yazi_oku(eksi[0] - 30, eksi[1] - 62, arti[0] + 30, eksi[1] - 20, lang='eng') or ""
+            # Önce "Seviye: N" kalıbı (6→b, 8→B karışmasına toleranslı), yoksa satırdaki ilk sayı
+            bulunan = re.search(r'[Ss]e\w*\W{1,3}([0-9bB]{1,2})', metin) or re.search(r'(\d+)', metin)
             if bulunan:
-                seviye = int(bulunan.group(1))
+                seviye = int(bulunan.group(1).replace('b', '6').replace('B', '8'))
                 if 1 <= seviye <= 10:
                     return seviye
         return None
@@ -329,7 +330,7 @@ class KaynakToplayici:
                 return "DOLU"
             self.log(f"Dışarıda {disarida}/{toplam} kıta var, {bos_kita} kıta gönderilecek.", "BİLGİ")
         else:
-            self.log("Kıta sayısı okunamadı, boşta kıta kalmayana kadar gönderilecek.", "UYARI")
+            self.log("Kıta paneli görünmüyor (dışarıda kıta yok ya da okunamadı), ilk kıtadan sonra tekrar okunacak.", "BİLGİ")
 
         # 1. ADIM: Haritaya geçiş
         if not haritadan_devam:
@@ -412,15 +413,24 @@ class KaynakToplayici:
                 gonderilen_kita += 1
                 self.log(f"✅ {gonderilen_kita}. kıta gönderildi! Sıradaki kıta kontrol ediliyor...", "BAŞARILI")
                 
-                # İntikal sonrası ekranı temizle — sonraki kıta için hazırla
+                # İntikal sonrası ekranı kontrol et — sonraki kıta için hazırla
                 rastgele_bekle(1.5, 2.5)
-                # Boş alana tıkla (popup'ları kapat)
-                self.eller.insansi_tikla(
-                    merkez_x=random.randint(300, 700), 
-                    merkez_y=random.randint(200, 400), 
-                    genislik=50, yukseklik=50
-                )
-                rastgele_bekle(0.5, 0.8)
+                # Sadece açık bir pencere/popup kaldıysa kapat; ekran temizse gereksiz tıklama yapma
+                carpi = kapatma_butonu_bul(self.goz)
+                if carpi:
+                    self.log("İntikal sonrası açık pencere kaldı, kapatılıyor...", "EYLEM")
+                    self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
+                    rastgele_bekle(0.5, 0.8)
+
+                # Kıta sayısını yeniden oku (hiç kıta dışarıda değilken panel görünmez, ilk kıta çıkınca görünür)
+                kita_durumu = self.goz.kita_sayisi_oku()
+                if kita_durumu:
+                    disarida, toplam = kita_durumu
+                    if disarida >= toplam:
+                        self.log(f"Tüm kıtalar dışarıda ({disarida}/{toplam}).", "BİLGİ")
+                        break
+                    max_kita = gonderilen_kita + (toplam - disarida)
+                    self.log(f"Dışarıda {disarida}/{toplam} kıta, {toplam - disarida} kıta daha gönderilecek.", "BİLGİ")
                 # Döngü başına dön → arama menüsünü tekrar aç
                 continue
                 

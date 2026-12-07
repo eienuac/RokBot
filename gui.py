@@ -13,6 +13,7 @@ import json
 import os
 from utils.logger import gui_icin_dinleyici_ekle, log_yaz
 from core.bot_engine import BotMotoru
+from tasks.recall import KitaGeriCagirici
 
 VARSAYILAN_BINA_KOORD = {
     "kisla": [790, 645], "okculuk": [575, 800], "suvari": [0, 0], "kusatma": [0, 0],
@@ -47,6 +48,8 @@ class BotApp(ctk.CTk):
         self._arayuz_olustur()
         self._ayarlari_yukle()
         gui_icin_dinleyici_ekle(self.konsola_yaz)
+        self.geri_cagir_suruyor = set()
+        self._telegram_yukle()
         try:
             from web_server import start_web_server
             start_web_server()
@@ -67,6 +70,21 @@ class BotApp(ctk.CTk):
             self.hesap_tablari[i] = self._hesap_tab_olustur(tab, i)
         sag = ctk.CTkFrame(ana, width=420)
         sag.pack(side="right", fill="both", expand=True)
+        # ═══ Telegram ═══
+        tg = ctk.CTkFrame(sag); tg.pack(fill="x", padx=8, pady=(8, 0))
+        ctk.CTkLabel(tg, text="📱 Telegram", font=ctk.CTkFont(weight="bold")).grid(row=0, column=0, columnspan=2, pady=(4, 2))
+        ctk.CTkLabel(tg, text="Bot Token:").grid(row=1, column=0, sticky="w", padx=6)
+        self.tg_token = ctk.CTkEntry(tg, width=260, show="*", placeholder_text="@BotFather'dan alınan token")
+        self.tg_token.grid(row=1, column=1, padx=6, pady=2)
+        ctk.CTkLabel(tg, text="Sohbet ID:").grid(row=2, column=0, sticky="w", padx=6)
+        self.tg_chat = ctk.CTkEntry(tg, width=260, placeholder_text="Bota yazınca logda görünür")
+        self.tg_chat.grid(row=2, column=1, padx=6, pady=2)
+        self.tg_durum = ctk.CTkLabel(tg, text="⚪ Bağlı değil")
+        self.tg_durum.grid(row=3, column=0, padx=6, pady=(2, 6), sticky="w")
+        ctk.CTkButton(tg, text="💾 Kaydet ve Bağlan", fg_color="#2980b9", width=160,
+                      command=self._telegram_kaydet).grid(row=3, column=1, padx=6, pady=(2, 6), sticky="e")
+        self.telegram = None
+
         ctk.CTkLabel(sag, text="📋 Canlı Log", font=ctk.CTkFont(weight="bold")).pack(pady=5)
         self.konsol = ctk.CTkTextbox(sag, font=ctk.CTkFont(family="Consolas", size=10))
         self.konsol.pack(fill="both", expand=True, padx=8, pady=8)
@@ -358,6 +376,10 @@ class BotApp(ctk.CTk):
                       command=lambda i=idx: self._bina_koord_ac(i)).pack(side="left", padx=3)
         ctk.CTkButton(btn_fr, text="🏢 Bina Seviyeleri", width=185, fg_color="#2c3e50",
                       command=lambda i=idx: self._bina_seviyeleri_ac(i)).pack(side="right", padx=3)
+        btn_fr3 = ctk.CTkFrame(sf, fg_color="transparent"); btn_fr3.pack(fill="x", pady=3)
+        w["btn_geri_cagir"] = ctk.CTkButton(btn_fr3, text="↩️ Kıtaları Geri Çağır", fg_color="#8e44ad",
+                                            command=lambda i=idx: self.kitalari_geri_cagir(i))
+        w["btn_geri_cagir"].pack(fill="x", padx=3)
 
         btn_fr2 = ctk.CTkFrame(sf, fg_color="transparent"); btn_fr2.pack(fill="x", pady=5)
         w["btn_baslat"] = ctk.CTkButton(btn_fr2, text="▶ BAŞLAT", fg_color="#27ae60", width=185,
@@ -667,6 +689,8 @@ class BotApp(ctk.CTk):
                 self.after(200, yukle_fn)
 
     def botu_baslat(self, idx):
+        if idx in self.geri_cagir_suruyor:
+            log_yaz(f"Hesap {idx}: Kıta geri çağırma bitmeden bot başlatılamaz.", "UYARI"); return
         # Karakter ayarlarını diske kaydet
         w = self.hesap_tablari[idx]
         char_kaydet = w.get("_char_kaydet")
@@ -695,6 +719,72 @@ class BotApp(ctk.CTk):
         if idx in self.bot_threads:
             self.bot_threads[idx]["stop_event"].set()
             self.hesap_tablari[idx]["btn_durdur"].configure(state="disabled")
+
+    def kitalari_geri_cagir(self, idx):
+        """Toplayan tüm kıtaları geri çağırır. Bot aynı hesapta çalışırken çalışmaz (tıklamalar karışır)."""
+        calisan = self.bot_threads.get(idx)
+        if calisan and calisan["thread"].is_alive():
+            log_yaz(f"Hesap {idx}: Bot çalışırken kıtalar geri çağrılamaz, önce botu durdurun.", "UYARI"); return
+        ayar = self._ayarlari_topla(idx)
+        if not ayar["port"]:
+            log_yaz(f"Hesap {idx}: Port girilmedi!", "HATA"); return
+        if idx in self.geri_cagir_suruyor:
+            log_yaz(f"Hesap {idx}: Kıta geri çağırma zaten sürüyor.", "UYARI"); return
+        self.geri_cagir_suruyor.add(idx)
+        w = self.hesap_tablari[idx]
+        w["btn_geri_cagir"].configure(state="disabled")
+        w["btn_baslat"].configure(state="disabled")
+        threading.Thread(target=self._geri_cagir_thread, args=(ayar, idx), daemon=True).start()
+
+    def _geri_cagir_thread(self, ayar, idx):
+        try:
+            motor = BotMotoru(ayar)
+            # Dönüşü bekle: kaynağa hâlâ yürüyen kıtalar varınca onlar da çağrılır
+            KitaGeriCagirici(port=motor.port, goz=motor.goz, eller=motor.eller).baslat(donmelerini_bekle=True, max_bekleme_sn=900)
+        except Exception as e:
+            log_yaz(f"Hesap {idx}: Kıta geri çağırma hatası: {e}", "HATA")
+        self.after(0, lambda: self._geri_cagir_bitti(idx))
+
+    def _geri_cagir_bitti(self, idx):
+        self.geri_cagir_suruyor.discard(idx)
+        w = self.hesap_tablari[idx]
+        w["btn_geri_cagir"].configure(state="normal")
+        w["btn_baslat"].configure(state="normal")
+
+    # ═══ Telegram ═══
+    def _telegram_yukle(self):
+        """Kayıtlı Telegram ayarlarını alanlara koyar, token varsa bağlanır."""
+        from utils.telegram_kontrol import ayar_oku
+        ayar = ayar_oku()
+        if ayar.get("token"):
+            self.tg_token.insert(0, ayar["token"])
+            self.tg_chat.insert(0, ayar.get("chat_id", ""))
+            self._telegram_baglan(ayar["token"], ayar.get("chat_id", ""))
+
+    def _telegram_kaydet(self):
+        from utils.telegram_kontrol import ayar_kaydet
+        token, chat_id = self.tg_token.get().strip(), self.tg_chat.get().strip()
+        if not token:
+            log_yaz("Telegram: token girilmedi.", "HATA"); return
+        ayar_kaydet(token, chat_id)
+        self._telegram_baglan(token, chat_id)
+
+    def _telegram_baglan(self, token, chat_id):
+        from utils.telegram_kontrol import TelegramKontrol
+        if self.telegram:
+            self.telegram.durdur()
+        self.tg_durum.configure(text="🟡 Bağlanıyor...")
+        self.telegram = TelegramKontrol(self, token, chat_id)
+        tg = self.telegram
+
+        def _baglan():
+            basarili = tg.baslat()  # Ağ isteği: arayüzü dondurmasın diye ayrı thread'de
+            if basarili and not chat_id:
+                metin = "🟡 Bağlı — sohbet ID bekleniyor"
+            else:
+                metin = "🟢 Bağlı" if basarili else "🔴 Bağlanamadı"
+            self.after(0, lambda: self.tg_durum.configure(text=metin))
+        threading.Thread(target=_baglan, daemon=True).start()
 
     def _bot_durdu(self, idx):
         w = self.hesap_tablari[idx]
