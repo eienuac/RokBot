@@ -31,6 +31,34 @@ class EmulatorBaglantisi:
         self._son_buton_id = None
         self._ayni_buton_sayaci = 0
 
+    OYUN_PAKETI = "com.lilithgame.roc.gp"
+
+    def adb_kabuk(self, komut, zaman_asimi=15):
+        """Emülatörde tek seferlik shell komutu çalıştırır, çıktısını döner."""
+        sonuc = subprocess.run([self.adb_yolu, "-s", f"127.0.0.1:{self.port}", "shell", komut],
+                               capture_output=True, text=True, timeout=zaman_asimi,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        return sonuc.stdout or ""
+
+    def oyun_on_planda_mi(self):
+        """Ön plandaki uygulama oyun mu? True/False, okunamazsa None.
+        (Oyun kapanınca ya da reklam mağazayı açınca bot başka uygulamaya körlemesine tıklıyordu.)"""
+        try:
+            cikti = self.adb_kabuk("dumpsys activity activities | grep mResumedActivity")
+        except Exception:
+            return None
+        if not cikti.strip():
+            return None
+        return self.OYUN_PAKETI in cikti
+
+    def oyunu_ac(self):
+        """Oyunu başlatır (açıksa öne getirir)."""
+        try:
+            self.adb_kabuk(f"monkey -p {self.OYUN_PAKETI} -c android.intent.category.LAUNCHER 1", zaman_asimi=20)
+            return True
+        except Exception:
+            return False
+
     def insansi_tikla(self, merkez_x, merkez_y, genislik=0, yukseklik=0, standart_sapma=5,
                       hizli_mod=False, basili_tut_ms=None):
         """

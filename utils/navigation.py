@@ -29,17 +29,25 @@ def kapatma_butonu_bul(goz, threshold=0.7):
 def sehre_don_garanti(eller, goz, log_cb):
     """
     Garantili şekilde şehre dönmeyi sağlar. Çarpı varsa basar,
-    sonra şehir butonuna basar. Geri tuşuna basmaz.
+    sonra şehir butonuna basar. Çarpısı olmayan tam ekran pencerelerde
+    (etkinlik sayfaları vb.) sol üstteki geri tuşuna basar.
     """
     log_cb("Garantili dönüş protokolü başlatıldı...", "BİLGİ")
-    
-    # 1. Çarpı veya Kapat kontrolü (En fazla 3 kez menüleri kapatmaya çalış)
+
+    # 1. Çarpı / Kapat / Geri kontrolü (En fazla 3 kez menüleri kapatmaya çalış)
     for _ in range(3):
         carpi = kapatma_butonu_bul(goz, threshold=0.7)
 
         if carpi:
             log_cb("Açık menü bulundu, kapatılıyor...", "EYLEM")
             eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
+            rastgele_bekle(1.5, 2.0)
+            continue
+
+        geri = goz.ekranda_resim_bul("geri_butonu.png", threshold=0.8, force=True)
+        if geri and not goz.sehirde_miyim():
+            log_cb("Açık sayfa bulundu, geri tuşuna basılıyor...", "EYLEM")
+            eller.insansi_tikla(merkez_x=geri["x"], merkez_y=geri["y"])
             rastgele_bekle(1.5, 2.0)
         else:
             break

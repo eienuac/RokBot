@@ -69,6 +69,14 @@ class BotMotoru:
         varsayilan = VARSAYILAN_COOLDOWN.get(anahtar, 60)
         return int(cd.get(anahtar, varsayilan) * 60 * random.uniform(0.8, 1.2))
 
+    def _bina_kalan_sn(self):
+        """Bina görevine kalan süre. Tüm inşaatçılar doluysa ilk boşalacak inşaatçının bitiş zamanını
+        (süre + 5-10 dk pay) bekler; bilinmiyorsa normal bina beklemesini kullanır."""
+        sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("insaat_sonraki_kontrol")
+        if sonraki:
+            return max(0, sonraki - time.time())
+        return self.tracker.kalan_sure_sn("bina", self._cooldown_sn("bina_dk"))
+
     def _bina_koord(self):
         return self.ayarlar.get("bina_koordinatlari", VARSAYILAN_BINA_KOORD)
 
@@ -98,6 +106,26 @@ class BotMotoru:
         sonuc = self.goz.ekranda_resim_bul("ap_dolum.png", threshold=0.75)
         return sonuc is not None
 
+    def oyunu_yeniden_ac(self, max_bekleme_sn=120):
+        """Oyunu başlatır ve şehir görünene kadar bekler (girişteki danışman pencerelerini geçer)."""
+        import time
+        self.log("Kurtarma Protokolü: Oyun ön planda değil (kapanmış ya da başka uygulama açık), oyun açılıyor...", "UYARI")
+        self.eller.oyunu_ac()
+        baslangic = time.time()
+        while time.time() - baslangic < max_bekleme_sn:
+            time.sleep(4)
+            if self.eller.oyun_on_planda_mi() is False:
+                self.eller.oyunu_ac()  # Açılış sırasında başka uygulama öne geçtiyse tekrar dene
+                continue
+            if self.goz.sehirde_miyim():
+                self.log("Kurtarma Protokolü: Oyun açıldı, şehir yüklendi.", "BAŞARILI")
+                return True
+            devam = self.goz.ekranda_resim_bul("danisman_devam_ok.png", threshold=0.9, force=True)
+            if devam:
+                self.eller.insansi_tikla(merkez_x=devam["x"], merkez_y=devam["y"], genislik=20, yukseklik=20)
+        self.log(f"Kurtarma Protokolü: Oyun {max_bekleme_sn} sn içinde şehre yüklenemedi.", "HATA")
+        return False
+
     def kurtarma_kontrolu(self):
         self.goz.ekran_goruntusu_al(force=True)
         # Kullanıcı kuralı: map_butonu_new.png varsa şehirdeyiz, yoksa mapteyiz (veya bugdayız).
@@ -109,7 +137,13 @@ class BotMotoru:
             
         import random
         import time
-        
+
+        # Oyun ön planda değilse (çökmüş / reklam mağazayı açmış) körlemesine tıklama, oyunu aç
+        if self.eller.oyun_on_planda_mi() is False:
+            self.oyunu_yeniden_ac()
+            if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
+                return
+
         harita_butonu = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70)
         
         if harita_butonu:
@@ -184,6 +218,22 @@ class BotMotoru:
                 pass
         return None
 
+    def pp_ile_karakteri_dogrula(self):
+        """Sol üstteki profil resminden aktif karakteri bulur; kayıttakinden farklıysa kaydı düzeltir
+        (yoksa bot yanlış karakterin profiliyle - barbar seviyesi, modüller - çalışıyor)."""
+        try:
+            kg = KarakterGorevi(port=self.port, goz=self.goz, eller=self.eller)
+            isim, skor = kg.pp_ile_karakter_bul(ekran=self.goz.ekran_goruntusu_al())
+            if not isim:
+                return
+            kayitli = self.get_aktif_karakter_adi()
+            if isim != kayitli:
+                self.log(f"Sol üstteki profil resmi '{isim}' karakterini gösteriyor (kayıtta '{kayitli}' yazıyordu), profil düzeltildi.", "UYARI")
+                liste = [os.path.splitext(k)[0] for k in kg.karakter_listesi_al()]
+                kg.state_kaydet(liste.index(isim) if isim in liste else 0, isim)
+        except Exception as e:
+            self.log(f"Profil resminden karakter tespiti yapılamadı: {e}", "UYARI")
+
     def karakter_ayarlarini_yukle(self, karakter_adi):
         if not karakter_adi: return {}
         dosya = f"char_state_{self.port}_{karakter_adi}.json"
@@ -216,6 +266,9 @@ class BotMotoru:
         self.tracker._kaydet()
         self.log("Başlangıç tetiklemesi yapıldı, görevler sıfırlandı, hemen başlanıyor...", "SİSTEM")
 
+        # Karakter döngüsü: Geçilen karakterde yapılan görevler. Toplama ve eğitim yapılmadan karakter değiştirilmez.
+        karakterde_yapilanlar = set()
+
         try:
             while not (stop_event and stop_event.is_set()):
 
@@ -234,6 +287,7 @@ class BotMotoru:
                     continue
 
                 # --- Karakter tespiti ve Modüller ---
+                self.pp_ile_karakteri_dogrula()
                 aktif_karakter = self.get_aktif_karakter_adi()
                 char_state = self.karakter_ayarlarini_yukle(aktif_karakter)
                 char_mod = char_state.get("moduller", {})
@@ -244,6 +298,13 @@ class BotMotoru:
                         varsayilan = True
                     return char_mod.get(anahtar, moduller.get(anahtar, varsayilan))
 
+                def karakter_gecisi_hazir():
+                    """Döngü açık, bekleme dolmuş ve bu karakterde toplama + eğitim yapılmışsa True."""
+                    if not (mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk"))):
+                        return False
+                    gerekli = {g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)}
+                    return gerekli <= karakterde_yapilanlar
+
                 # --- Hazırda Yapılacak Görev Var mı Kontrolü (Ekran görüntüsü almadan önce) ---
                 gorev_hazir = False
                 
@@ -253,9 +314,9 @@ class BotMotoru:
                     gorev_hazir = True
                 elif mod_aktif("egitim_aktif") and self.tracker.hazir_mi("egitim", self._cooldown_sn("egitim_dk")):
                     gorev_hazir = True
-                elif mod_aktif("bina_aktif", False) and self.tracker.hazir_mi("bina", self._cooldown_sn("bina_dk")):
+                elif mod_aktif("bina_aktif", False) and self._bina_kalan_sn() <= 0:
                     gorev_hazir = True
-                elif mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk")):
+                elif karakter_gecisi_hazir():
                     gorev_hazir = True
                 elif mod_aktif("hastane_aktif") and self.tracker.hazir_mi("hastane", self._cooldown_sn("hastane_dk")):
                     gorev_hazir = True
@@ -269,8 +330,10 @@ class BotMotoru:
                     if mod_aktif("barbar_aktif", False): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("barbar", self._cooldown_sn("barbar_dk")))
                     if mod_aktif("rss_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("rss", self._cooldown_sn("rss_dk")))
                     if mod_aktif("egitim_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("egitim", self._cooldown_sn("egitim_dk")))
-                    if mod_aktif("bina_aktif", False): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("bina", self._cooldown_sn("bina_dk")))
-                    if mod_aktif("karakter_dongusu", False): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("karakter", self._cooldown_sn("karakter_dk")))
+                    if mod_aktif("bina_aktif", False): min_bekleme = min(min_bekleme, self._bina_kalan_sn())
+                    # Toplama/eğitim bu karakterde yapılmadıysa karakter beklemesi uyandırmasın (onlar zaten kendi sürelerinde uyandırır)
+                    if mod_aktif("karakter_dongusu", False) and {g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)} <= karakterde_yapilanlar:
+                        min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("karakter", self._cooldown_sn("karakter_dk")))
                     if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("hastane", self._cooldown_sn("hastane_dk")))
                     if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("gorev", self._cooldown_sn("gorev_dk")))
                     if mod_aktif("kesif_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("kesif", self._cooldown_sn("kesif_dk")))
@@ -336,7 +399,8 @@ class BotMotoru:
                     if stop_event and stop_event.is_set(): break
 
                 # 2. DİĞER GÖREVLERİN SIRASINI KARIŞTIR (Heuristic tespiti engellemek için)
-                gorev_listesi = ["barbar_ve_rss", "egitim", "bina", "karakter", "hastane", "gorev", "kesif"]
+                # Karakter değişimi karıştırılmaz, her zaman en sonda: önce bu karakterin görevleri yapılsın
+                gorev_listesi = ["barbar_ve_rss", "egitim", "bina", "hastane", "gorev", "kesif"]
                 random.shuffle(gorev_listesi)
                 
                 # Anti-Cheat: Bazen tüm görevleri değil, sadece bir kısmını kontrol et
@@ -348,6 +412,7 @@ class BotMotoru:
                     self.log(f"🔀 Bu döngüde kısmi kontrol: {', '.join(gorev_listesi)}", "BİLGİ")
                 else:
                     self.log(f"🔀 Bu döngüdeki görev kontrol sırası: {', '.join(gorev_listesi)}", "BİLGİ")
+                gorev_listesi.append("karakter")
 
                 for gorev_adi in gorev_listesi:
                     # Anti-Cheat: Görevler arası rastgele mikro-bekleme (burst pattern'i kır)
@@ -370,6 +435,7 @@ class BotMotoru:
                                             self.log(">>> Barbar ilk saldırı sonrası boşta kıtalar toplamaya gönderiliyor...", "SİSTEM")
                                             self._rss_gorevi_calistir(hedef, hedef_2, rss_ayar, stop_event)
                                             self.tracker.guncelle("rss")
+                                            karakterde_yapilanlar.add("rss")
                                             
                                             # Barbar'ın caocao'yu görebilmesi için haritaya geçişi garantiye al
                                             if self.goz.sehirde_miyim():
@@ -384,7 +450,8 @@ class BotMotoru:
                                             else:
                                                 self.log("Zaten haritadayız, geçişe gerek yok.", "BİLGİ")
 
-                                    barbar_level = self.ayarlar.get("barbar_level", 6)
+                                    # Karakterin kendi barbar seviyesi varsa o kullanılır, yoksa hesap ayarı
+                                    barbar_level = char_state.get("barbar_level", self.ayarlar.get("barbar_level", 6))
                                     barbar = BarbarAvcisi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller, hedef_level=barbar_level, rss_callback=rss_tetikle)
                                     barbar_calisti = barbar.baslat()
                                     self.tracker.guncelle("barbar")
@@ -398,6 +465,7 @@ class BotMotoru:
                                 self.log(">>> GÖREV: Kaynak Toplama başlıyor...", "SİSTEM")
                                 self._rss_gorevi_calistir(hedef, hedef_2, rss_ayar, stop_event)
                                 self.tracker.guncelle("rss")
+                                karakterde_yapilanlar.add("rss")
                                 self.log(f"Kaynak Toplama tamamlandı. Sonraki: {self._cooldown_sn('rss_dk')//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 
@@ -411,11 +479,12 @@ class BotMotoru:
                                 )
                                 egitim.baslat()
                                 self.tracker.guncelle("egitim")
+                                karakterde_yapilanlar.add("egitim")
                                 self.log(f"Asker Eğitimi tamamlandı. Sonraki: {self._cooldown_sn('egitim_dk')//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "bina":
-                            if mod_aktif("bina_aktif", False) and self.tracker.hazir_mi("bina", self._cooldown_sn("bina_dk")):
+                            if mod_aktif("bina_aktif", False) and self._bina_kalan_sn() <= 0:
                                 self.log(">>> GÖREV: Bina Yükseltme başlıyor...", "SİSTEM")
                                 bina = BinaGorevi(
                                     port=self.port, stop_event=stop_event,
@@ -424,15 +493,23 @@ class BotMotoru:
                                 )
                                 bina.baslat()
                                 self.tracker.guncelle("bina")
-                                self.log(f"Bina Yükseltme tamamlandı. Sonraki: {self._cooldown_sn('bina_dk')//60} dk sonra.", "UYARI")
+                                self.log(f"Bina Yükseltme tamamlandı. Sonraki: {int(self._bina_kalan_sn())//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "karakter":
-                            if mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk")):
+                            if karakter_gecisi_hazir():
                                 self.log(">>> GÖREV: Karakter Değişimi başlıyor...", "SİSTEM")
+                                onceki_karakter = self.get_aktif_karakter_adi()
                                 kg = KarakterGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
-                                kg.baslat()
+                                # Şehir 45 sn'de tanınmasa bile EVET'e basıldıysa karakter değişmiştir (state güncellenir)
+                                gecildi = kg.baslat() or self.get_aktif_karakter_adi() != onceki_karakter
                                 self.tracker.guncelle("karakter")
+                                if gecildi:
+                                    # Yeni karakterde toplama ve eğitim hemen yapılsın (bekleme süreleri port bazlı tutuluyor)
+                                    karakterde_yapilanlar.clear()
+                                    self.tracker.sifirla("rss")
+                                    self.tracker.sifirla("egitim")
+                                    self.log(f"Yeni karakter: {self.get_aktif_karakter_adi()} — toplama ve eğitim sıfırlandı.", "BİLGİ")
                                 self.log(f"Karakter Değişimi tamamlandı. Sonraki: {self._cooldown_sn('karakter_dk')//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 

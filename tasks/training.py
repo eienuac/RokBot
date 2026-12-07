@@ -1,5 +1,6 @@
 from utils.logger import log_yaz
 from utils.humanizer import rastgele_bekle
+from utils.navigation import kapatma_butonu_bul
 from vision.screen_reader import EkranOkuyucu
 from core.adb_client import EmulatorBaglantisi
 
@@ -39,6 +40,7 @@ class EgitimGorevi:
             self.eller.insansi_tikla(merkez_x=q_koord["x"], merkez_y=q_koord["y"],
                                      genislik=q_koord.get("w", 0), yukseklik=q_koord.get("h", 0))
             rastgele_bekle(1.5, 2.0)
+            self.birim_egitimi_bolumunu_ac()
         else:
             self.log("Q butonu bulunamadı!", "UYARI")
             rastgele_bekle(1.0, 1.5)
@@ -165,8 +167,24 @@ class EgitimGorevi:
         self.log("--- ASKER EĞİTİM PROTOKOLÜ TAMAMLANDI ---")
 
     def q_menusu_acik_mi(self):
-        """Q menüsünde 'Birim İyileştirme' başlığı görünüyorsa menü açıktır, başlığın konumunu döner."""
-        return self.fresh_bul("birim_iyilestirme_baslik.png", threshold=0.85)
+        """Q menüsünde 'Birim İyileştirme' başlığı görünüyorsa menü açıktır, başlığın konumunu döner.
+        Bazı karakterlerde bu bölüm yok, o zaman Birim Eğitimi'nden sonra gelen 'İnşa Kuyrukları' başlığı kullanılır."""
+        baslik = self.fresh_bul("birim_iyilestirme_baslik.png", threshold=0.85)
+        if not baslik:
+            baslik = self.fresh_bul("insa_kuyruklari_baslik.png", threshold=0.85)
+        return baslik
+
+    def birim_egitimi_bolumunu_ac(self):
+        """'Birim Eğitimi' bölümü kapalıysa (altındaki başlık hemen bitişikse) başlığa tıklayıp açar."""
+        egitim_baslik = self.fresh_bul("birim_egitimi_baslik.png", threshold=0.85)
+        sonraki_baslik = self.q_menusu_acik_mi()
+        if egitim_baslik and sonraki_baslik and 0 < sonraki_baslik["y"] - egitim_baslik["y"] < 150:
+            self.log("'Birim Eğitimi' bölümü kapalı, açılıyor...", "EYLEM")
+            self.eller.insansi_tikla(merkez_x=egitim_baslik["x"], merkez_y=egitim_baslik["y"],
+                                     genislik=egitim_baslik.get("w", 0), yukseklik=egitim_baslik.get("h", 0))
+            rastgele_bekle(1.0, 1.5)
+            return True
+        return False
 
     def bostakileri_egit(self):
         """
@@ -179,6 +197,9 @@ class EgitimGorevi:
             "egit_ikon_okculuk.png",
             "egit_ikon_ahir.png",
             "egit_ikon_kusatma.png",
+            "egit_ikon_kisla2.png",
+            "egit_ikon_okculuk2.png",
+            "egit_ikon_ahir2.png",
         ]
         denenen_satirlar = []  # Başarısız olan satırları tekrar denememek için (y koordinatı)
         egitilen = 0
@@ -189,6 +210,12 @@ class EgitimGorevi:
             # Q menüsü açık değilse aç
             baslik = self.q_menusu_acik_mi()
             if not baslik:
+                # Eğitimden sonra açılan teklif penceresi vb. Q butonunu örtüyor olabilir, önce kapat
+                carpi = kapatma_butonu_bul(self.goz, threshold=0.7)
+                if carpi:
+                    self.log("Açık pencere bulundu, kapatılıyor...", "EYLEM")
+                    self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
+                    rastgele_bekle(1.2, 1.6)
                 q_koord = self.fresh_bul("q_butonu.png", threshold=0.75)
                 if q_koord:
                     self.eller.insansi_tikla(merkez_x=q_koord["x"], merkez_y=q_koord["y"],
@@ -198,6 +225,10 @@ class EgitimGorevi:
             if not baslik:
                 self.log("Q menüsünde 'Birim İyileştirme' başlığı bulunamadı, boşta kontrolü atlanıyor.", "UYARI")
                 break
+            if self.birim_egitimi_bolumunu_ac():
+                baslik = self.q_menusu_acik_mi()
+                if not baslik:
+                    break
 
             # Sadece Birim Eğitimi bölümündeki (başlığın üstündeki) 'Boşta' satırları
             bostalar = [

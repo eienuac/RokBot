@@ -47,7 +47,7 @@ class BinaGorevi:
                 "ahir": "Ahir", "suvari": "Ahir", "kusatma": "Kusatma_Atolyesi"
             }
             for gk, val in bina_koordinatlari.items():
-                if gk in gui_map:
+                if gk in gui_map and any(val):  # [0,0] = ayarlanmamış (aynı binanın diğer anahtarını ezmesin)
                     self.bina_koordinatlari[gui_map[gk]] = tuple(val)
         else:
             # Fallback: GUI'den ayarlanan güncel koordinatları yükleyip varsayılanların üzerine yaz
@@ -67,7 +67,7 @@ class BinaGorevi:
                     }
                     
                     for gk, val in gui_coords.items():
-                        if gk in gui_map:
+                        if gk in gui_map and any(val):  # [0,0] = ayarlanmamış
                             self.bina_koordinatlari[gui_map[gk]] = tuple(val)
             except Exception as e:
                 pass
@@ -195,6 +195,54 @@ class BinaGorevi:
         self.state_kaydet()
         self.log(f"✅ {bina_adi}: Seviye {eski_seviye} → {eski_seviye + 1} yükseltmesi başladı!", "BAŞARILI")
 
+    def _yukseltme_suresi_oku(self, mavi_buton):
+        """Mavi 'Yükselt' butonunun içindeki süreyi okur ("1 g 2 sa", "21 dk 3 sn", "02:03:04"). Saniye ya da None."""
+        mx, my = mavi_buton["x"], mavi_buton["y"]
+        for deneme in range(2):
+            metin = self.goz.bolgesel_yazi_oku(mx - 50, my + 24, mx + 150, my + 66, lang='tur') or ""
+            sure = self.sure_metnini_coz(metin)
+            if sure:
+                self.log(f"⏱️ Yükseltme süresi: {metin.strip()} ({sure // 60} dk)", "BİLGİ")
+                return sure
+            if deneme == 0:
+                self.goz.ekran_goruntusu_al(force=True)
+        self.log(f"Yükseltme süresi okunamadı (Ham OCR: {metin.strip()[:30]})", "UYARI")
+        return None
+
+    @staticmethod
+    def sure_metnini_coz(metin):
+        """'2g8sa', '21dk3sn', '1 g 02:03:04' gibi süre yazısını saniyeye çevirir (okunamazsa None)."""
+        t = metin.lower().replace(" ", "")
+        t = re.sub(r'[oO]', '0', t)
+        toplam = 0
+        m = re.search(r'(\d{1,2}):(\d{2}):(\d{2})', t)
+        if m:
+            toplam += int(m.group(1)) * 3600 + int(m.group(2)) * 60 + int(m.group(3))
+            t = t[:m.start()] + t[m.end():]
+        carpanlar = {"g": 86400, "sa": 3600, "dk": 60, "sn": 1}
+        for sayi, birim in re.findall(r'(\d{1,3})(sa|sn|dk|g)', t):
+            toplam += int(sayi) * carpanlar[birim]
+        return toplam if toplam > 0 else None
+
+    def _aktif_insaatlar(self):
+        """Botun başlattığı ve hâlâ sürmekte olan inşaatlar: [{"bina", "bitis"}] (bitenler ayıklanır)."""
+        simdi = time.time()
+        return [i for i in self.state.get("insaatlar", []) if i.get("bitis", 0) > simdi]
+
+    def _insaat_bitisini_kaydet(self, bina_adi, sure_sn):
+        """İnşaatın bitiş zamanını (süre + 5-10 dk rastgele pay) bu inşaatçı için kaydeder."""
+        if not sure_sn:
+            return
+        import random
+        pay = random.randint(300, 600)
+        bitis = time.time() + sure_sn + pay
+        self.state["insaatlar"] = self._aktif_insaatlar() + [{"bina": bina_adi, "bitis": bitis}]
+        if self.state.get("aktif_insaat"):
+            self.state["aktif_insaat"]["bitis"] = datetime.fromtimestamp(bitis).strftime("%Y-%m-%d %H:%M:%S")
+        self.state_kaydet()
+        self.log(f"🕒 {bina_adi} inşaatı ~{sure_sn // 60} dk sürecek, inşaatçı "
+                 f"{datetime.fromtimestamp(bitis).strftime('%H:%M')}'de boşalmış sayılacak (+{pay // 60} dk pay).", "BİLGİ")
+
     def seviye_al(self, bina_adi):
         """Bir binanın mevcut seviyesini döndürür."""
         return self.state.get("seviyeler", {}).get(bina_adi, 1)
@@ -290,8 +338,44 @@ class BinaGorevi:
             return True
         return False
 
-    def baslat(self):
+    def baslat(self, max_insaatci=2):
+        """
+        Boş inşaatçı kaldıkça (en fazla max_insaatci kez) yükseltme başlatır.
+        Sonra bir sonraki kontrol zamanını kaydeder:
+        - Tüm inşaatçılar doluysa: botun bildiği inşaatlardan ilk biteninin zamanı
+        - Boş inşaatçı kaldı ama yükseltilecek bina yoksa / süre bilinmiyorsa: None (normal bina beklemesi)
+        """
         self.log("═══ BİNA YÜKSELTME PROTOKOLÜ BAŞLADI ═══")
+        self.state["insaatlar"] = self._aktif_insaatlar()
+        self.state.pop("insaat_bitis", None)
+
+        baslatilan = 0
+        self.insaatcilar_dolu = False
+        for _ in range(max_insaatci):
+            if self.stop_kontrol(): break
+            if not self._tek_yukseltme():
+                break
+            baslatilan += 1
+            if baslatilan < max_insaatci:
+                self.log("Diğer inşaatçı boş mu diye bakılıyor...", "EYLEM")
+
+        if baslatilan >= max_insaatci:
+            self.insaatcilar_dolu = True  # Tüm inşaatçılara iş verildi
+
+        aktif = self._aktif_insaatlar()
+        self.state["insaatlar"] = aktif
+        if self.insaatcilar_dolu and aktif:
+            sonraki = min(i["bitis"] for i in aktif)
+            self.state["insaat_sonraki_kontrol"] = sonraki
+            self.log(f"👷 Tüm inşaatçılar meşgul. İlk boşalacak inşaatçı için "
+                     f"{datetime.fromtimestamp(sonraki).strftime('%H:%M')}'de tekrar bakılacak.", "BİLGİ")
+        else:
+            self.state["insaat_sonraki_kontrol"] = None
+        self.state_kaydet()
+        return baslatilan > 0
+
+    def _tek_yukseltme(self):
+        """Boş bir inşaatçıyla tek bir yükseltme başlatmayı dener (başladıysa True)."""
         if self.stop_kontrol(): return False
 
         # 0. Seviye kontrolü: Eğer Belediye Binası seviyesi bilinmiyorsa otomatik tara
@@ -312,9 +396,10 @@ class BinaGorevi:
             
             if self.stop_kontrol(): return False
 
-            bos_insaat_koord = self.goz.ekranda_resim_bul("bos_insaat.png", threshold=0.8)
+            bos_insaat_koord = self.goz.ekranda_resim_bul("bos_insaat.png", threshold=0.8, force=True)  # Q menüsü yeni açıldı: önbellekteki eski görüntüye bakma
             if not bos_insaat_koord:
                 self.log("Tüm inşaatçılar meşgul. Yükseltme atlanıyor.", "BİLGİ")
+                self.insaatcilar_dolu = True
                 self.menuyu_kapat()
                 return False
 
@@ -356,7 +441,7 @@ class BinaGorevi:
             ("CH+3 Hazırlığı", kuyruk_ch_3)
         ]
 
-        denenen_binalar = set()
+        denenen_binalar = {i["bina"] for i in self._aktif_insaatlar()}
 
         for isim, kuyruk in tum_kuyruklar:
             if not kuyruk: continue
@@ -391,8 +476,27 @@ class BinaGorevi:
                     self.eller.insansi_tikla(merkez_x=koord[0], merkez_y=koord[1])
                     rastgele_bekle(1.5, 2.0)
 
+                # Doğru binaya mı tıklandı? (Şehir düzeni karakterden karaktere farklı; koordinat başka binaya denk gelebilir)
+                okunan_bina, okunan_seviye, ham_isim = self._seritten_seviye_oku(koord[0], koord[1])
+                if okunan_bina != bina_adi:
+                    if okunan_bina:
+                        self.log(f"⚠️ {bina_adi} koordinatı '{ham_isim}' binasına denk geliyor, yükseltilmeden atlanıyor.", "UYARI")
+                        if okunan_seviye:
+                            self.state["seviyeler"][okunan_bina] = okunan_seviye
+                    else:
+                        self.log(f"⚠️ {bina_adi}: Tıklanan yerin bina adı okunamadı, yanlış binayı yükseltmemek için atlanıyor.", "UYARI")
+                    self.bosa_tikla()
+                    continue
+                if okunan_seviye and okunan_seviye != mevcut:
+                    self.log(f"{bina_adi} seviyesi kayıtta {mevcut}, oyunda {okunan_seviye}; kayıt düzeltildi.", "BİLGİ")
+                    self.state["seviyeler"][bina_adi] = okunan_seviye
+                    self.state_kaydet()
+                    if okunan_seviye >= hedef_seviye:
+                        self.bosa_tikla()
+                        continue
+
                 # Yeşil yükseltme oku var mı?
-                yukselt_oku = self.goz.ekranda_resim_bul("yukseltme_oku.png", threshold=0.85)
+                yukselt_oku = self.goz.ekranda_resim_bul("yukseltme_oku.png", threshold=0.80)
                 if not yukselt_oku:
                     self.log(f"{bina_adi}: Yükseltme oku yok, atlanıyor.", "UYARI")
                     self.bosa_tikla()
@@ -404,6 +508,8 @@ class BinaGorevi:
                 # Mavi yükselt butonu var mı?
                 mavi_buton = self.goz.ekranda_resim_bul("mavi_yukselt_butonu.png", threshold=0.90)
                 if mavi_buton:
+                    # Yükseltme süresi butonun içinde yazar ("21 dk 3 sn"); basmadan önce oku
+                    yukseltme_suresi = self._yukseltme_suresi_oku(mavi_buton)
                     self.log(f"🎉 {bina_adi} yükseltilebilir! İnşaat başlatılıyor...", "BAŞARILI")
                     self.eller.insansi_tikla(merkez_x=mavi_buton["x"], merkez_y=mavi_buton["y"])
                     rastgele_bekle(2.0, 3.0)
@@ -411,6 +517,7 @@ class BinaGorevi:
                     # Hata kontrolleri (Sıra dolu / Kaynak yetersiz)
                     if self.goz.ekranda_resim_bul("hizlandir_butonu.png", threshold=0.7):
                         self.log("İnşaat sırası dolu. İşlem iptal.", "UYARI")
+                        self.insaatcilar_dolu = True
                         self.kapat_ve_resetle()
                         return False
                     
@@ -453,6 +560,7 @@ class BinaGorevi:
                             return False
 
                     self.insaat_kaydet(bina_adi)
+                    self._insaat_bitisini_kaydet(bina_adi, yukseltme_suresi)
                     rastgele_bekle(1.5, 2.0)
                     
                     # Kamerayı sıfırla (haritaya çık → şehre dön) ki koordinatlar doğru olsun
@@ -474,12 +582,7 @@ class BinaGorevi:
                     return True
                 else:
                     self.log(f"{bina_adi}: Mavi buton yok (gereksinim karşılanmamış).", "UYARI")
-                    kapat_koord = self.goz.ekranda_resim_bul("kapat_butonu.png")
-                    if kapat_koord:
-                        self.eller.insansi_tikla(merkez_x=kapat_koord["x"], merkez_y=kapat_koord["y"])
-                    else:
-                        self.bosa_tikla()
-                    rastgele_bekle(1.0, 1.5)
+                    self.menuyu_kapat()
 
         self.log("Kuyruklardaki hiçbir bina şu an yükseltilemiyor.", "BİLGİ")
         return False
@@ -489,11 +592,17 @@ class BinaGorevi:
     # YARDIMCI FONKSİYONLAR
     # ============================================================
     def menuyu_kapat(self):
-        kapat_koord = self.goz.ekranda_resim_bul("kapat_butonu.png")
-        if kapat_koord:
+        """Açık pencereyi kapatır: çarpı, kapat ve kapatma/ klasöründeki tüm X şablonları denenir
+        (yükseltme penceresinin çarpısı kapat_butonu.png ile eşleşmiyordu)."""
+        from utils.navigation import kapatma_butonu_bul
+        for _ in range(2):
+            kapat_koord = kapatma_butonu_bul(self.goz, threshold=0.7)
+            if not kapat_koord:
+                break
             self.log("Menü kapatılıyor...", "EYLEM")
             self.eller.insansi_tikla(merkez_x=kapat_koord["x"], merkez_y=kapat_koord["y"])
-        rastgele_bekle(1.0, 1.5)
+            rastgele_bekle(1.0, 1.5)
+        rastgele_bekle(0.5, 1.0)
 
     def _kaynak_paketlerini_kullan(self):
         """Kaynak yetersiz olduğunda kaynak paketlerini kullanmaya çalışır.
@@ -581,11 +690,13 @@ class BinaGorevi:
             sehre_don_garanti(self.eller, self.goz, self.log)
 
     def bosa_tikla(self):
-        import random
-        # Ekranın ortasına değil, güvenli bir köşeye tıkla ki başka bir bina açılmasın
-        random_x = random.randint(50, 150)
-        random_y = random.randint(150, 250)
-        self.eller.insansi_tikla(random_x, random_y)
+        """Seçili binayı / açık pencereyi bırakır. Eskiden sol üstte rastgele bir yere tıklıyordu;
+        orası Q butonu ve görev paneliyle çakışıyordu. Artık açık pencere varsa çarpısıyla kapatır,
+        bina seçimini ise bir sonraki kamera sabitleme (harita çık-gir) zaten kaldırır."""
+        from utils.navigation import kapatma_butonu_bul
+        kapat = kapatma_butonu_bul(self.goz, threshold=0.7)
+        if kapat:
+            self.eller.insansi_tikla(merkez_x=kapat["x"], merkez_y=kapat["y"])
         rastgele_bekle(0.5, 1.0)
 
     def kamera_sabitle(self):
@@ -686,6 +797,138 @@ class BinaGorevi:
             self.log(f"✅ Tarama bitti. {basarili_binalar} binanın seviyesi güncellendi.", "BAŞARILI")
         else:
             self.log("⚠️ Hiçbir binanın seviyesi güncellenemedi.", "UYARI")
-            
+
         return basarili_binalar > 0
+
+    # ============================================================
+    # SEVİYE OKUMA (BİNAYA TIKLAYINCA ÇIKAN İSİM ŞERİDİNDEN)
+    # ============================================================
+    @staticmethod
+    def _sade(metin):
+        """Türkçe harfleri sadeleştirir (OCR bazen noktaları/kuyrukları düşürüyor)."""
+        tablo = str.maketrans("ıİişŞçÇğĞöÖüÜ", "iiissccggoouu")
+        return metin.translate(tablo).lower().strip()
+
+    def _seritteki_bina_anahtari(self, isim):
+        """Şeritte okunan bina adını dahili anahtara çevirir (dekorasyon vb. ise None)."""
+        isim = self._sade(re.sub(r'[^A-Za-zÇçĞğİıÖöŞşÜü ]', '', isim))
+        if not isim:
+            return None
+        # Önce birebir/başlangıç eşleşmesi (kısa adlar: "han", "sur", "ahır")
+        for anahtar, ic_ad in self.bina_adi_haritasi.items():
+            a = self._sade(anahtar)
+            if isim == a or isim.startswith(a + " "):
+                return ic_ad
+        # Sonra uzun adlarda içerme ("belediye binası", "birlik merkezi"...)
+        for anahtar, ic_ad in self.bina_adi_haritasi.items():
+            a = self._sade(anahtar)
+            if len(a) >= 5 and a in isim:
+                return ic_ad
+        return None
+
+    def _isim_seridi_bul(self, ekran, x, y):
+        """Tıklanan noktanın üstündeki mavi isim şeridini renkle bulur: (x, y, w, h) ya da None."""
+        import cv2
+        import numpy as np
+        x1, y1 = max(0, x - 450), max(0, y - 500)
+        x2, y2 = min(ekran.shape[1], x + 450), max(1, y - 40)
+        if x2 <= x1 or y2 <= y1:
+            return None
+        hsv = cv2.cvtColor(ekran[y1:y2, x1:x2], cv2.COLOR_BGR2HSV)
+        maske = cv2.inRange(hsv, (100, 150, 90), (115, 255, 255))
+        maske = cv2.morphologyEx(maske, cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+        n, _, st, _ = cv2.connectedComponentsWithStats(maske)
+        en_iyi = None
+        for i in range(1, n):
+            bx, by, bw, bh, alan = st[i]
+            if 300 <= bw <= 560 and 45 <= bh <= 110 and alan > bw * bh * 0.5:
+                if en_iyi is None or alan > en_iyi[4]:
+                    en_iyi = (int(bx) + x1, int(by) + y1, int(bw), int(bh), int(alan))
+        return en_iyi[:4] if en_iyi else None
+
+    def _seritten_seviye_oku(self, x, y):
+        """Binaya tıklandıktan sonra şeritteki adı ve 'Seviye N' yazısını okur: (bina_anahtari|None, seviye|None, ham_isim)."""
+        for deneme in range(2):
+            ekran = self.goz.ekran_goruntusu_al(force=True)
+            if ekran is None:
+                return None, None, ""
+            serit = self._isim_seridi_bul(ekran, x, y)
+            if not serit:
+                if deneme == 0:
+                    rastgele_bekle(0.8, 1.2, bilgi_ver=False)
+                    continue
+                return None, None, ""
+            bx, by, bw, bh = serit
+            ham_isim = self.goz.bolgesel_yazi_oku(bx + 70, by + 12, bx + bw - 70, by + bh - 22, lang='tur').strip()
+            cx = bx + bw // 2
+            ham_seviye = self.goz.bolgesel_yazi_oku(cx - 100, by + bh - 8, cx + 100, by + bh + 32, lang='eng')
+            # OCR'ın rakamlarla karıştırdığı harfleri düzelt ("Sevivel6" -> 16)
+            duz = re.sub(r'[lI|!]', '1', ham_seviye).replace('O', '0').replace('o', '0')
+            sayilar = [int(s) for s in re.findall(r'\d{1,2}', duz)]
+            seviye = sayilar[-1] if sayilar and 1 <= sayilar[-1] <= 25 else None
+            anahtar = self._seritteki_bina_anahtari(ham_isim)
+            if anahtar and seviye:
+                return anahtar, seviye, ham_isim
+            if deneme == 0:
+                rastgele_bekle(0.6, 1.0, bilgi_ver=False)
+        return anahtar, seviye, ham_isim
+
+    def seviyeleri_seritten_tara(self):
+        """
+        Kayıtlı koordinatlardaki binalara tek tek tıklar, çıkan isim şeridinden
+        bina adını ve seviyesini okuyup karakterin state dosyasına kaydeder.
+        Koordinat başka bir binaya denk geliyorsa seviyeyi o binanın adına kaydeder ve uyarır.
+        Dönüş: {"okunan": {bina: seviye}, "hatali": [(koordinat_adi, sebep)]}
+        """
+        self.log("📖 Bina seviyeleri okunuyor...", "SİSTEM")
+        okunan, hatali = {}, []
+        binalar = [(ad, k) for ad, k in self.bina_koordinatlari.items() if k and (k[0] or k[1])]
+        if not binalar:
+            self.log("Kayıtlı bina koordinatı yok.", "UYARI")
+            return {"okunan": okunan, "hatali": hatali}
+
+        self.kamera_sabitle()
+        for i, (bina_adi, koord) in enumerate(binalar, 1):
+            if self.stop_kontrol(): break
+            x, y = int(koord[0]), int(koord[1])
+            self.log(f"🔍 {bina_adi} ({i}/{len(binalar)}) okunuyor...", "EYLEM")
+            self.eller.insansi_tikla(merkez_x=x, merkez_y=y, genislik=10, yukseklik=10)
+            rastgele_bekle(1.5, 2.0, bilgi_ver=False)
+
+            anahtar, seviye, ham_isim = self._seritten_seviye_oku(x, y)
+            if anahtar and seviye:
+                okunan[anahtar] = max(seviye, okunan.get(anahtar, 0))
+                self.state["seviyeler"][anahtar] = okunan[anahtar]
+                if anahtar != bina_adi:
+                    self.log(f"  ⚠️ {bina_adi} koordinatı '{ham_isim}' binasına denk geliyor ({anahtar} = {seviye}).", "UYARI")
+                    hatali.append((bina_adi, f"{ham_isim} binasına denk geliyor"))
+                else:
+                    self.log(f"  👉 {bina_adi} -> Seviye {seviye}", "BAŞARILI")
+                continue
+
+            if ham_isim:
+                sebep = f"'{ham_isim}' (bina değil ya da seviye okunamadı)"
+            else:
+                sebep = "isim şeridi çıkmadı"
+            self.log(f"  ❌ {bina_adi}: {sebep}", "UYARI")
+            hatali.append((bina_adi, sebep))
+
+            # Tıklama bir pencere açtıysa (etkinlik, teklif vb.) kapat; kamerayı tekrar sabitle
+            if not self.goz.sehirde_miyim():
+                from utils.navigation import sehre_don_garanti
+                sehre_don_garanti(self.eller, self.goz, self.log)
+            self.kamera_sabitle()
+
+        if okunan:
+            self.state_kaydet()
+            self.log(f"✅ {len(okunan)} binanın seviyesi kaydedildi: " +
+                     ", ".join(f"{k}={v}" for k, v in okunan.items()), "BAŞARILI")
+        else:
+            self.log("⚠️ Hiçbir binanın seviyesi okunamadı.", "UYARI")
+        if hatali:
+            self.log("Koordinatı düzeltilmesi gereken binalar: " + ", ".join(a for a, _ in hatali), "UYARI")
+
+        # Son seçimi kaldırmak için kamerayı sıfırla
+        self.kamera_sabitle()
+        return {"okunan": okunan, "hatali": hatali}
 

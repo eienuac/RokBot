@@ -49,6 +49,7 @@ class BotApp(ctk.CTk):
         self._ayarlari_yukle()
         gui_icin_dinleyici_ekle(self.konsola_yaz)
         self.geri_cagir_suruyor = set()
+        self.seviye_okuma_suruyor = set()
         self._telegram_yukle()
         try:
             from web_server import start_web_server
@@ -376,6 +377,10 @@ class BotApp(ctk.CTk):
                       command=lambda i=idx: self._bina_koord_ac(i)).pack(side="left", padx=3)
         ctk.CTkButton(btn_fr, text="🏢 Bina Seviyeleri", width=185, fg_color="#2c3e50",
                       command=lambda i=idx: self._bina_seviyeleri_ac(i)).pack(side="right", padx=3)
+        btn_fr4 = ctk.CTkFrame(sf, fg_color="transparent"); btn_fr4.pack(fill="x", pady=3)
+        w["btn_seviye_oku"] = ctk.CTkButton(btn_fr4, text="📖 Bina Seviyelerini Oku", fg_color="#16a085",
+                                            command=lambda i=idx: self.bina_seviyelerini_oku(i))
+        w["btn_seviye_oku"].pack(fill="x", padx=3)
         btn_fr3 = ctk.CTkFrame(sf, fg_color="transparent"); btn_fr3.pack(fill="x", pady=3)
         w["btn_geri_cagir"] = ctk.CTkButton(btn_fr3, text="↩️ Kıtaları Geri Çağır", fg_color="#8e44ad",
                                             command=lambda i=idx: self.kitalari_geri_cagir(i))
@@ -691,6 +696,8 @@ class BotApp(ctk.CTk):
     def botu_baslat(self, idx):
         if idx in self.geri_cagir_suruyor:
             log_yaz(f"Hesap {idx}: Kıta geri çağırma bitmeden bot başlatılamaz.", "UYARI"); return
+        if idx in self.seviye_okuma_suruyor:
+            log_yaz(f"Hesap {idx}: Bina seviyesi okuma bitmeden bot başlatılamaz.", "UYARI"); return
         # Karakter ayarlarını diske kaydet
         w = self.hesap_tablari[idx]
         char_kaydet = w.get("_char_kaydet")
@@ -730,6 +737,8 @@ class BotApp(ctk.CTk):
             log_yaz(f"Hesap {idx}: Port girilmedi!", "HATA"); return
         if idx in self.geri_cagir_suruyor:
             log_yaz(f"Hesap {idx}: Kıta geri çağırma zaten sürüyor.", "UYARI"); return
+        if idx in self.seviye_okuma_suruyor:
+            log_yaz(f"Hesap {idx}: Bina seviyesi okuma sürerken kıtalar geri çağrılamaz.", "UYARI"); return
         self.geri_cagir_suruyor.add(idx)
         w = self.hesap_tablari[idx]
         w["btn_geri_cagir"].configure(state="disabled")
@@ -750,6 +759,54 @@ class BotApp(ctk.CTk):
         w = self.hesap_tablari[idx]
         w["btn_geri_cagir"].configure(state="normal")
         w["btn_baslat"].configure(state="normal")
+
+    def bina_seviyelerini_oku(self, idx):
+        """Kayıtlı koordinatlardaki binalara tıklayıp seviyelerini okur, aktif karakterin profiline kaydeder."""
+        calisan = self.bot_threads.get(idx)
+        if calisan and calisan["thread"].is_alive():
+            log_yaz(f"Hesap {idx}: Bot çalışırken bina seviyeleri okunamaz, önce botu durdurun.", "UYARI"); return
+        if idx in self.geri_cagir_suruyor or idx in self.seviye_okuma_suruyor:
+            log_yaz(f"Hesap {idx}: Başka bir işlem sürüyor, bitmesini bekleyin.", "UYARI"); return
+        ayar = self._ayarlari_topla(idx)
+        if not ayar["port"]:
+            log_yaz(f"Hesap {idx}: Port girilmedi!", "HATA"); return
+        self.seviye_okuma_suruyor.add(idx)
+        w = self.hesap_tablari[idx]
+        for b in ("btn_seviye_oku", "btn_baslat", "btn_geri_cagir"):
+            w[b].configure(state="disabled")
+        threading.Thread(target=self._seviye_oku_thread, args=(ayar, idx), daemon=True).start()
+
+    def _seviye_oku_thread(self, ayar, idx):
+        try:
+            from tasks.build import BinaGorevi
+            from tasks.character_switch import KarakterGorevi
+            motor = BotMotoru(ayar)
+            port = motor.port
+
+            # Hangi karakterdeyiz: önce sol üstteki profil resmi, olmazsa kayıtlı durum
+            aktif = None
+            try:
+                aktif, _ = KarakterGorevi(port=port, goz=motor.goz, eller=motor.eller).pp_ile_karakter_bul(
+                    ekran=motor.goz.ekran_goruntusu_al(force=True))
+            except Exception:
+                pass
+            if not aktif:
+                cf = f"character_state_{port}.json"
+                if os.path.exists(cf):
+                    with open(cf, 'r', encoding='utf-8') as f:
+                        aktif = json.load(f).get("aktif_karakter")
+            log_yaz(f"Hesap {idx}: Bina seviyeleri '{aktif or 'varsayilan'}' profili için okunuyor.", "SİSTEM")
+
+            BinaGorevi(port, karakter_adi=aktif, goz=motor.goz, eller=motor.eller).seviyeleri_seritten_tara()
+        except Exception as e:
+            log_yaz(f"Hesap {idx}: Bina seviyesi okuma hatası: {e}", "HATA")
+        self.after(0, lambda: self._seviye_oku_bitti(idx))
+
+    def _seviye_oku_bitti(self, idx):
+        self.seviye_okuma_suruyor.discard(idx)
+        w = self.hesap_tablari[idx]
+        for b in ("btn_seviye_oku", "btn_baslat", "btn_geri_cagir"):
+            w[b].configure(state="normal")
 
     # ═══ Telegram ═══
     def _telegram_yukle(self):

@@ -2,6 +2,7 @@ import os
 import json
 import time
 import random
+import cv2
 from utils.logger import log_yaz
 from utils.humanizer import rastgele_bekle, insansi_bekle
 from vision.screen_reader import EkranOkuyucu
@@ -26,6 +27,8 @@ class KarakterGorevi:
         self.state_dosyasi = f"character_state_{self.port}.json"
         self.template_dizini = os.path.join("vision", "templates", "karakterler")
         self.profil_koord = self.koordinatlar["profil"] # (76, 59)
+        # Sol üstteki küçük profil resminin karakter başına şablonu (geçiş başarılı olunca otomatik kaydedilir)
+        self.pp_dizini = os.path.join("vision", "templates", "karakter_pp")
 
     def log(self, mesaj, tur="GÖREV"):
         log_yaz(mesaj, tur, etiket=self.port)
@@ -49,10 +52,42 @@ class KarakterGorevi:
         with open(self.state_dosyasi, 'w', encoding='utf-8') as f:
             json.dump({"son_index": index, "aktif_karakter": isim}, f)
 
+    def pp_sablonu_kaydet(self, isim):
+        """Şehir yüklendikten sonra sol üst profil resmini bu karakterin şablonu olarak kaydeder.
+        (Listedeki avatar şablonları sol üstteki küçük resimle eşleşmiyor.)"""
+        ekran = self.goz.ekran_goruntusu_al(force=True)
+        if ekran is None: return
+        x, y = self.profil_koord
+        os.makedirs(self.pp_dizini, exist_ok=True)
+        # Sağ üstteki kırmızı bildirim noktası dışarıda kalsın diye y-30'dan başlanır
+        cv2.imwrite(os.path.join(self.pp_dizini, f"{isim}.png"), ekran[y - 30:y + 40, x - 35:x + 35])
+
+    def pp_ile_karakter_bul(self, ekran=None, esik=0.9):
+        """Sol üst profil resmini karakter_pp şablonlarıyla karşılaştırır. Dönüş: (isim ya da None, skor)."""
+        if not os.path.isdir(self.pp_dizini): return None, 0.0
+        if ekran is None: ekran = self.goz.ekran_goruntusu_al(force=True)
+        if ekran is None: return None, 0.0
+        alan = ekran[0:160, 0:180]
+        en_iyi, skor = None, 0.0
+        for f in os.listdir(self.pp_dizini):
+            if not f.lower().endswith(".png"): continue
+            sablon = cv2.imread(os.path.join(self.pp_dizini, f))
+            if sablon is None or sablon.shape[0] > alan.shape[0] or sablon.shape[1] > alan.shape[1]: continue
+            s = float(cv2.matchTemplate(alan, sablon, cv2.TM_CCOEFF_NORMED).max())
+            if s > skor:
+                en_iyi, skor = os.path.splitext(f)[0], s
+        return (en_iyi if skor >= esik else None), skor
+
     def aktif_karakter_ismini_bul(self):
         """Sol üstteki profil resmini templates içindekilerle karşılaştırır."""
         karakterler = self.karakter_listesi_al()
         if not karakterler: return None
+
+        # Önce karakterin kendi sol üst resmi (karakter_pp) varsa onunla bak
+        pp_isim, pp_skor = self.pp_ile_karakter_bul()
+        if pp_isim and pp_isim in [os.path.splitext(k)[0] for k in karakterler]:
+            self.log(f"Tespit edilen karakter: {pp_isim} (sol üst resim, Güven: {pp_skor:.2f})", "BAŞARILI")
+            return pp_isim
 
         # Sol üst profil alanını kırp ve tara
         # (76, 59) civarında bir alan
@@ -199,7 +234,19 @@ class KarakterGorevi:
                 if evet_butonu:
                     self.log("Karakter girişi onaylanıyor (EVET)...", "EYLEM")
                     self.eller.insansi_tikla(merkez_x=evet_butonu["x"], merkez_y=evet_butonu["y"])
-                    
+                    rastgele_bekle(1.5, 2.0)
+
+                    # Tıklama tutmadıysa onay penceresi açık kalır ve karakter değişmez:
+                    # kayıt yeni karaktere geçmesin (yoksa bot yanlış karakterin ayarlarıyla çalışıyor)
+                    if self.goz.ekranda_resim_bul("karakter_evet_butonu.png", threshold=0.8, force=True):
+                        self.log("EVET tıklaması tutmadı, tekrar basılıyor...", "UYARI")
+                        self.eller.insansi_tikla(merkez_x=evet_butonu["x"], merkez_y=evet_butonu["y"])
+                        rastgele_bekle(1.5, 2.0)
+                        if self.goz.ekranda_resim_bul("karakter_evet_butonu.png", threshold=0.8, force=True):
+                            self.log("Karakter girişi onaylanamadı, geçiş iptal.", "HATA")
+                            self.menuleri_kapat()
+                            return False
+
                     # Başarılı switch sonrası state güncelle
                     self.state_kaydet(sıradaki_index, hedef_karakter_adi)
                     
@@ -218,6 +265,7 @@ class KarakterGorevi:
                         
                         if self.goz.sehirde_miyim():
                             self.log("Şehir başarıyla yüklendi! Döngüye devam ediliyor.", "BAŞARILI")
+                            self.pp_sablonu_kaydet(hedef_karakter_adi)
                             return True
                         
                         # Girişte "Danışman: Evine hoş geldin vali" penceresi harita butonunu kapatıyor, şehir tanınmıyordu

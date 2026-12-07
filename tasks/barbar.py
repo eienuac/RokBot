@@ -134,6 +134,12 @@ class BarbarAvcisi:
             self.log("Haritada boşta ordu var, kamera ona odaklanıyor (yakındaki barbar aranacak)...", "EYLEM")
             self.eller.insansi_tikla(bostaki_ordu["x"] - 25, bostaki_ordu["y"] - 20, genislik=16, yukseklik=16)
             rastgele_bekle(1.2, 1.8)
+        else:
+            # Boşta ordu yoksa ve tüm kıtalar dışarıdaysa (toplamada/yolda) saldıracak kıta yok
+            kita_durumu = self.goz.kita_sayisi_oku()
+            if kita_durumu and kita_durumu[0] >= kita_durumu[1]:
+                self.log(f"Tüm kıtalar dışarıda ({kita_durumu[0]}/{kita_durumu[1]}) ve boşta ordu yok, barbar avı atlanıyor.", "BİLGİ")
+                return "KITA_YOK"
 
         if self.stop_kontrol(): return False
 
@@ -221,7 +227,14 @@ class BarbarAvcisi:
         if self.son_intikal_sn:
             bekleme = max(300.0, self.son_intikal_sn + 180.0)
         self.log(f"⏳ Ordu dönüşü bekleniyor (caocao_tamamlandi.png, en fazla {bekleme / 60:.1f} dk)...", "EYLEM")
-        caocao_ready = self._buton_bekle("caocao_tamamlandi.png", timeout=bekleme, interval=4.0)
+        # Ordu barbara varmadan boşa çıkamaz; gönderimden hemen sonra panel eski 'boşta' rozetini
+        # birkaç saniye gösterebiliyor (canlı testte 1 sn'de yanlış "boşa çıktı" alarmı) → önce intikal süresi kadar bekle
+        on_bekleme = min(self.son_intikal_sn or 5.0, bekleme - 60.0)
+        bitis = time.time() + on_bekleme
+        while time.time() < bitis:
+            if self.stop_kontrol(): return False
+            time.sleep(1.0)
+        caocao_ready = self._buton_bekle("caocao_tamamlandi.png", timeout=bekleme - on_bekleme, interval=4.0)
 
         if self.stop_kontrol(): return False  # Durdurma sinyali "kıta öldü" sayılmasın
 
@@ -433,6 +446,13 @@ class BarbarAvcisi:
             saldir = self.fresh_bul("barbar_saldir_butonu.png", threshold=0.65)
             if saldir: return saldir
 
+            # Arama paneli hâlâ açıksa barbar bulunamamış ("yakında barbar yok" yazısı): ortaya tıklanmaz,
+            # orada kendi ordumuz olabiliyor (canlı testte orduyu seçip intikal butonu bekledi)
+            if time.time() - start > 2.0:
+                ara_acik = self.fresh_bul("barbar_ara_butonu.png", threshold=0.85)
+                if ara_acik:
+                    return self._barbar_bulunamadi(ara_acik, _tekrar_arama)
+
             if time.time() - start > 3.0 and time.time() - start < 4.0:
                 self.eller.insansi_tikla(merkez_x=960, merkez_y=540, genislik=60, yukseklik=60)
                 rastgele_bekle(0.5, 0.8)
@@ -465,6 +485,19 @@ class BarbarAvcisi:
 
         self.bosa_tikla()
         return None
+
+    def _barbar_bulunamadi(self, ara, _tekrar_arama):
+        """Arama sonucu barbar çıkmadı: bir alt seviyede bir kez daha arar, yine yoksa vazgeçer."""
+        eksi = self.goz.ekranda_resim_bul("barbar_eksi_butonu.png", threshold=0.85, force=True)
+        if _tekrar_arama or not eksi or self.hedef_level <= 1:
+            self.log("Yakında uygun seviyede barbar bulunamadı.", "UYARI")
+            self.bosa_tikla()
+            return None
+        self.log(f"Yakında seviye {self.hedef_level} barbar yok, bir alt seviyede aranıyor...", "UYARI")
+        self._butona_bas((eksi["x"], eksi["y"]), 1)
+        self.eller.insansi_tikla(ara["x"], ara["y"], genislik=ara["w"], yukseklik=ara["h"])
+        rastgele_bekle(1.2, 1.8)
+        return self._saldir_butonunu_bul(timeout=8.0, _tekrar_arama=True)
 
     def _mevki_koru_isaretle(self):
         """Saldırı penceresindeki 'Saldırıdan sonra mevkini koru' kutusunu işaretler.
