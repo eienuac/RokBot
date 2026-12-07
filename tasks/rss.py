@@ -318,6 +318,19 @@ class KaynakToplayici:
         """
         self.log(f"--- KITA GÖNDERME PROTOKOLÜ: {self.hedef.upper()} ---", "GÖREV")
 
+        # 0. ADIM: Kaç kıta dışarıda? (Sağ üstteki "3/5" yazısı)
+        bos_kita = None
+        kita_durumu = self.goz.kita_sayisi_oku()
+        if kita_durumu:
+            disarida, toplam = kita_durumu
+            bos_kita = toplam - disarida
+            if bos_kita <= 0:
+                self.log(f"Tüm kıtalar dışarıda ({disarida}/{toplam}), haritaya çıkılmıyor.", "BİLGİ")
+                return "DOLU"
+            self.log(f"Dışarıda {disarida}/{toplam} kıta var, {bos_kita} kıta gönderilecek.", "BİLGİ")
+        else:
+            self.log("Kıta sayısı okunamadı, boşta kıta kalmayana kadar gönderilecek.", "UYARI")
+
         # 1. ADIM: Haritaya geçiş
         if not haritadan_devam:
             if not self.goz.sehirde_miyim():
@@ -332,7 +345,7 @@ class KaynakToplayici:
                 rastgele_bekle(2.5, 3.5)
 
         gonderilen_kita = 0
-        max_kita = 5  # Güvenlik: sonsuz döngüye girmemek için
+        max_kita = bos_kita if bos_kita else 5  # Okunamadıysa güvenlik sınırı: sonsuz döngüye girmemek için
 
         while gonderilen_kita < max_kita:
             if self.stop_event and self.stop_event.is_set():

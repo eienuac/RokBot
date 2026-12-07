@@ -1,4 +1,5 @@
 import os
+import re
 import cv2
 import numpy as np
 import pytesseract
@@ -415,3 +416,24 @@ class EkranOkuyucu:
         except Exception as e:
             log_yaz(f"Bölgesel OCR hatası: {e}", "HATA", etiket=self.port)
             return ""
+
+    def kita_sayisi_oku(self):
+        """
+        Sağ üstteki kıta panelinden dışarıdaki kıta sayısını okur (örn. "3/5").
+        Sayı, panelin mavi genişletme simgesinin hemen sağında yazar.
+        Dönüş: (disarida, toplam) ya da okunamazsa None.
+        """
+        ikon = self.ekranda_resim_bul("kita_paneli_ikon.png", threshold=0.85, force=True)
+        if not ikon:
+            return None
+
+        for deneme in range(2):
+            metin = self.bolgesel_yazi_oku(ikon["x"] + 38, ikon["y"] - 20, ikon["x"] + 105, ikon["y"] + 20, lang='eng') or ""
+            m = re.search(r'(\d)\s*/\s*(\d)', metin)
+            if m:
+                disarida, toplam = int(m.group(1)), int(m.group(2))
+                if 1 <= toplam <= 6 and 0 <= disarida <= toplam:
+                    return disarida, toplam
+            if deneme == 0:
+                self.ekran_goruntusu_al(force=True)  # Yeni görüntü al, bir kez daha dene
+        return None
