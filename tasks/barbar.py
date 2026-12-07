@@ -1,5 +1,6 @@
 import time
 import random
+import re
 from utils.logger import log_yaz
 from utils.humanizer import rastgele_bekle, log_normal_suresi
 from vision.screen_reader import EkranOkuyucu
@@ -17,6 +18,7 @@ class BarbarAvcisi:
         self.rss_callback = rss_callback
         self.seviye_ayarlandi = False
         self.rss_gonderildi = False
+        self.son_intikal_sn = None  # Son gönderilen ordunun intikal süresi (butondan okunur)
 
     def fresh_bul(self, template_adi, threshold=0.65):
         """Soğuma listesini ve cache'i temizleyip taze screenshot ile arar."""
@@ -62,6 +64,7 @@ class BarbarAvcisi:
 
 
         saldiri_sayisi = 0
+        ardisik_basarisiz = 0  # Tekrar saldırıda tek seferlik aksaklık (saldır penceresi gelmedi vb.) avı bitirmesin
         ilk_saldiri = True  # İlk saldırıda yeni kıtalar, sonrakiler caocao
 
         while not self.stop_kontrol():
@@ -81,31 +84,17 @@ class BarbarAvcisi:
                 self.sehre_don()
                 return True
             elif sonuc == "KITA_OLDU":
-                self.log(f"Kıta öldü! Toplam {saldiri_sayisi} saldırı. Hastane gerekli.", "UYARI")
-                # Hastane protokolü çalıştır
-                from tasks.hospital import HastaneGorevi
-                hastane = HastaneGorevi(port=self.port, stop_event=self.stop_event, goz=self.goz, eller=self.eller)
-                hastane.baslat()
-                try:
-                    from utils.cooldown_tracker import CooldownTracker
-                    CooldownTracker(self.port).guncelle("hastane")
-                except:
-                    pass
-                # AP doluysa kıtayı tekrar gönder (ilk saldırı akışıyla — seviye zaten ayarlı)
-                if self.ap_dolu_mu():
-                    self.log("AP hala dolu, kıta tekrar gönderiliyor (ilk saldırı akışı)...", "BAŞARILI")
-                    ilk_saldiri = True
-                    continue
-                else:
-                    self.log("AP yetersiz, barbar avı sonlandırılıyor.", "UYARI")
-                    self.sehre_don()
-                    return True
+                # Hastane ve AP kontrolü _tekrar_saldiri içinde yapıldı (AP dolu olduğu için KITA_OLDU döndü)
+                self.log(f"Kıta öldü! Toplam {saldiri_sayisi} saldırı. Kıta ilk saldırı akışıyla tekrar gönderiliyor...", "UYARI")
+                ilk_saldiri = True
+                continue
             elif sonuc == "ZAMAN_ASIMI":
                 self.log("5 dakika geçtiği için barbar avı sonlandırılıyor.", "UYARI")
                 self.sehre_don()
                 return True
             elif sonuc is True:
                 saldiri_sayisi += 1
+                ardisik_basarisiz = 0
                 if ilk_saldiri and self.rss_callback and not self.rss_gonderildi:
                     self.log("İlk saldırı gönderildi, boşta kıta varsa RSS'e gönderiliyor...", "BİLGİ")
                     self.rss_callback()
@@ -113,6 +102,11 @@ class BarbarAvcisi:
                 ilk_saldiri = False  # Artık sonraki saldırılar caocao üzerinden
                 self.log(f"⚔️ Saldırı #{saldiri_sayisi} gönderildi! Sonuç bekleniyor...", "BAŞARILI")
             else:
+                ardisik_basarisiz += 1
+                if not ilk_saldiri and ardisik_basarisiz <= 2 and not self.stop_kontrol():
+                    self.log(f"Saldırı başarısız, ekran temizlenip tekrar deneniyor ({ardisik_basarisiz}/2)...", "UYARI")
+                    self._ekrani_temizle()
+                    continue
                 self.log(f"Saldırı başarısız, döngüden çıkılıyor. Toplam: {saldiri_sayisi}", "UYARI")
                 self.sehre_don()
                 return False
@@ -131,6 +125,15 @@ class BarbarAvcisi:
         else:
             self.eller.insansi_tikla(merkez_x=80, merkez_y=980, genislik=50, yukseklik=50)
         rastgele_bekle(1.2, 1.8)
+
+        if self.stop_kontrol(): return False
+
+        # ADIM 1.5: Haritada boşta bekleyen ordu varsa kamerayı onun üstüne getir (yakındaki barbar bulunsun)
+        bostaki_ordu = self._buton_bekle("caocao_tamamlandi.png", timeout=1.0, interval=0.3)
+        if bostaki_ordu:
+            self.log("Haritada boşta ordu var, kamera ona odaklanıyor (yakındaki barbar aranacak)...", "EYLEM")
+            self.eller.insansi_tikla(bostaki_ordu["x"] - 25, bostaki_ordu["y"] - 20, genislik=16, yukseklik=16)
+            rastgele_bekle(1.2, 1.8)
 
         if self.stop_kontrol(): return False
 
@@ -168,97 +171,9 @@ class BarbarAvcisi:
         rastgele_bekle(1.2, 1.8)
         if self.stop_kontrol(): return False
 
-        # ADIM 4: Seviyeyi hedefe ayarla
-        if not self.seviye_ayarlandi:
-            # Kullanıcının belirttiği kesin koordinatlar (Anti-cheat için jitter'lı tıklanacak)
-            eksi_x, eksi_y = 195, 630
-            arti_x, arti_y = 615, 635
-
-            import os
-            import re
-            
-            # Önce ekrandaki mevcut seviyeyi OCR ile okumaya çalış (X: 250-550, Y: 600-660 arası)
-            self.log("Mevcut barbar seviyesi ekrandan okunuyor...", "EYLEM")
-            okunan_text = self.goz.bolgesel_yazi_oku(250, 600, 550, 670, lang='eng')
-            okunan_level = None
-            
-            # OCR sonucundan sadece sayıları al
-            sayilar = re.findall(r'\d+', okunan_text)
-            if sayilar:
-                try:
-                    # En mantıklı sayıyı al (genelde tek bir sayı okunur)
-                    for s in sayilar:
-                        val = int(s)
-                        if 1 <= val <= 150: # Barbar levelleri genelde bu aralıktadır
-                            okunan_level = val
-                            break
-                except:
-                    pass
-
-            state_file = f"barbar_state_{self.port}.txt"
-            son_level = None
-
-            if okunan_level is not None:
-                self.log(f"Ekranda okunan mevcut barbar seviyesi: {okunan_level}", "BAŞARILI")
-                son_level = okunan_level
-            elif os.path.exists(state_file):
-                self.log("Ekranda okunamadı, kayıtlı state dosyasından bakılıyor...", "BİLGİ")
-                try:
-                    with open(state_file, "r") as f:
-                        son_level = int(f.read().strip())
-                except:
-                    pass
-            
-            if son_level == self.hedef_level:
-                self.log(f"Barbar seviyesi zaten {self.hedef_level} olarak ayarlı, değişiklik yapılmıyor.", "BİLGİ")
-            elif son_level is not None:
-                fark = self.hedef_level - son_level
-                if fark > 0:
-                    self.log(f"Hedef seviye {self.hedef_level}, eskisinden {fark} yüksek. {fark} kez + basılıyor.", "EYLEM")
-                    for _ in range(fark):
-                        if self.stop_kontrol(): return False
-                        self.eller.insansi_tikla(arti_x, arti_y, genislik=40, yukseklik=40, hizli_mod=True)
-                        time.sleep(log_normal_suresi(0.35, 0.55))
-                else:
-                    abs_fark = abs(fark)
-                    self.log(f"Hedef seviye {self.hedef_level}, eskisinden {abs_fark} düşük. {abs_fark} kez - basılıyor.", "EYLEM")
-                    for _ in range(abs_fark):
-                        if self.stop_kontrol(): return False
-                        self.eller.insansi_tikla(eksi_x, eksi_y, genislik=40, yukseklik=40, hizli_mod=True)
-                        time.sleep(log_normal_suresi(0.35, 0.55))
-                
-                # Yeni seviyeyi kaydet
-                try:
-                    with open(state_file, "w") as f:
-                        f.write(str(self.hedef_level))
-                except:
-                    pass
-            else:
-                # Ekranda okunamadıysa ve ilk kez çalışıyorsa (veya dosya yoksa) garanti olsun diye sıfırla ve ayarla
-                eksi_basma = random.randint(24, 30)
-                self.log(f"Barbar seviyesi bilinemiyor, sıfırlanacak ({eksi_basma} kez eksi)...", "EYLEM")
-                for i in range(eksi_basma):
-                    if self.stop_kontrol(): return False
-                    self.eller.insansi_tikla(eksi_x, eksi_y, genislik=40, yukseklik=40, hizli_mod=True)
-                    time.sleep(log_normal_suresi(0.30, 0.50))  # Jitter'lı ve insan hızı
-
-                arti_basma = max(0, self.hedef_level - 1)
-                self.log(f"Barbar seviyesi ayarlanıyor: +{arti_basma} (Hedef: {self.hedef_level})", "EYLEM")
-                for i in range(arti_basma):
-                    if self.stop_kontrol(): return False
-                    self.eller.insansi_tikla(arti_x, arti_y, genislik=40, yukseklik=40, hizli_mod=True)
-                    time.sleep(log_normal_suresi(0.35, 0.55))
-                
-                # Yeni seviyeyi kaydet
-                try:
-                    with open(state_file, "w") as f:
-                        f.write(str(self.hedef_level))
-                except:
-                    pass
-            
-            self.seviye_ayarlandi = True
-        else:
-            self.log(f"Seviye zaten {self.hedef_level} olarak ayarlı, tekrar ayarlanmıyor.", "BİLGİ")
+        # ADIM 4: Seviyeyi hedefe ayarla (paneldeki "Seviye: N" okunur, gerekirse +/- basılıp doğrulanır)
+        self._seviye_ayarla()
+        self.seviye_ayarlandi = True
 
         if self.stop_kontrol(): return False
 
@@ -280,6 +195,8 @@ class BarbarAvcisi:
         if not saldir:
             return False
 
+        self._mevki_koru_isaretle()
+
         self.eller.insansi_tikla(saldir["x"], saldir["y"],
                                  genislik=saldir["w"], yukseklik=saldir["h"])
         rastgele_bekle(0.8, 1.2)
@@ -299,12 +216,18 @@ class BarbarAvcisi:
         Eğer caocao_tamamlandi görünmezse (kıta öldü) ve AP doluysa → ilk saldırı akışına yönlendir."""
 
         # caocao_tamamlandi.png görünene kadar bekle (ordu savaşı bitirdi/döndü demek)
-        self.log("⏳ Ordu dönüşü bekleniyor (caocao_tamamlandi.png)...", "EYLEM")
-        caocao_ready = self._buton_bekle("caocao_tamamlandi.png", timeout=300.0, interval=4.0)
+        # Bekleme: intikal süresi + savaş payı (uzak barbarda 5 dk yetmeyip "kıta öldü" sanılmasın)
+        bekleme = 300.0
+        if self.son_intikal_sn:
+            bekleme = max(300.0, self.son_intikal_sn + 180.0)
+        self.log(f"⏳ Ordu dönüşü bekleniyor (caocao_tamamlandi.png, en fazla {bekleme / 60:.1f} dk)...", "EYLEM")
+        caocao_ready = self._buton_bekle("caocao_tamamlandi.png", timeout=bekleme, interval=4.0)
+
+        if self.stop_kontrol(): return False  # Durdurma sinyali "kıta öldü" sayılmasın
 
         if not caocao_ready:
             # caocao_tamamlandi görünmedi → kıta öldü veya şehre döndü
-            self.log("Ordu 5 dakika içinde boşa çıkmadı. Kıta muhtemelen öldü.", "UYARI")
+            self.log(f"Ordu {bekleme / 60:.1f} dakika içinde boşa çıkmadı. Kıta muhtemelen öldü.", "UYARI")
             # Şehre dön ve hastane çalıştır
             self.sehre_don()
             from tasks.hospital import HastaneGorevi
@@ -327,6 +250,12 @@ class BarbarAvcisi:
 
         self.log("🎯 Ordu boşa çıktı! Yeni barbar aranıyor...", "BAŞARILI")
         rastgele_bekle(0.3, 0.6)
+
+        # Kamerayı boştaki ordunun üstüne getir: barbar araması ekranın ortasına en yakın barbarı bulur.
+        # (Kamera şehirdeyken arama, orduya 6 dk uzaktaki barbarı buluyordu.) Panelde portreye tek tık yeterli.
+        self.log("Kamera boştaki orduya odaklanıyor (yakındaki barbar aranacak)...", "EYLEM")
+        self.eller.insansi_tikla(caocao_ready["x"] - 25, caocao_ready["y"] - 20, genislik=16, yukseklik=16)
+        rastgele_bekle(1.2, 1.8)
 
         # Arama menüsü aç
         arama = self.fresh_bul("arama_butonu.png", threshold=0.7)
@@ -351,8 +280,8 @@ class BarbarAvcisi:
         # Animasyonun tamamlanması ve Ara butonunun belirmesi için bekleme süresini artırdık
         rastgele_bekle(1.2, 1.8)
 
-        # Sonraki turlarda seviye zaten ayarlı, +/- basmaya gerek yok
-        self.log(f"Seviye zaten {self.hedef_level} olarak ayarlı, atlanıyor.", "BİLGİ")
+        # Seviye panelden okunup kontrol edilir; doğruysa hiç tıklanmaz
+        self._seviye_ayarla()
 
         # Ara
         ara = self.fresh_bul("barbar_ara_butonu.png", threshold=0.7)
@@ -368,6 +297,8 @@ class BarbarAvcisi:
         saldir = self._saldir_butonunu_bul()
         if not saldir:
             return False
+
+        self._mevki_koru_isaretle()
 
         self.eller.insansi_tikla(saldir["x"], saldir["y"], genislik=saldir["w"], yukseklik=saldir["h"])
         rastgele_bekle(0.6, 1.0)
@@ -439,9 +370,12 @@ class BarbarAvcisi:
                     if not intikal_var_mi:
                         intikal_var_mi = self.fresh_bul("intikal_et_butonu.png", threshold=0.60)
                     
-                    if intikal_var_mi:
+                    if intikal_var_mi and is_first:
                         self.log(f"İntikal butonu DOĞRUDAN bulundu (Deneme {deneme+1}), yeni kıta menüsü zaten açık.", "BİLGİ")
                         secildi = True
+                    elif intikal_var_mi:
+                        # Tekrar saldırıda caocao seçilmeden intikale basılırsa o an seçili olan (ör. kaynağa giden) kıta gider
+                        self.log(f"Caocao seçilemedi, ekranda seçili kıta belirsiz; intikale basılmıyor (Deneme {deneme+1}).", "UYARI")
                     else:
                         # Hiçbiri bulunamadı, ekranın ortasına tıkla (menü açmak/kapatmak için)
                         self.log(f"Ne caocao ne yeni_kitalar ne de intikal bulunamadı (Deneme {deneme+1}), boşa tıklanıyor...", "UYARI")
@@ -459,7 +393,8 @@ class BarbarAvcisi:
                 intikal = self.fresh_bul("intikal_et_butonu.png", threshold=0.60)
                 
             if intikal:
-                self.log(f"Intikal butonu cikti (Koord: {intikal['x']},{intikal['y']}), basilıyor...", "BAŞARILI")
+                self.son_intikal_sn = self._intikal_suresi_oku(intikal)
+                self.log(f"Intikal butonu cikti (Koord: {intikal['x']},{intikal['y']}, süre: {self.son_intikal_sn} sn), basilıyor...", "BAŞARILI")
                 self.eller.insansi_tikla(intikal["x"], intikal["y"], genislik=intikal["w"], yukseklik=intikal["h"])
                 rastgele_bekle(0.8, 1.2)
 
@@ -531,6 +466,99 @@ class BarbarAvcisi:
         self.bosa_tikla()
         return None
 
+    def _mevki_koru_isaretle(self):
+        """Saldırı penceresindeki 'Saldırıdan sonra mevkini koru' kutusunu işaretler.
+        İşaretli değilse barbar ölünce ordu şehre döner; işaretliyse haritada kalır ve sıradaki barbara gidebilir.
+        Kutu boş gri kare / yeşil tik; 0.95 eşik: boş şablon başka gri alanlara 0.90 benziyor."""
+        for deneme in range(3):
+            if self.stop_kontrol(): return False
+            if self.fresh_bul("mevki_koru_isaretli.png", threshold=0.95):
+                if deneme > 0:
+                    self.log("'Saldırıdan sonra mevkini koru' işaretlendi.", "BAŞARILI")
+                return True
+            bos = self.fresh_bul("mevki_koru_bos.png", threshold=0.95)
+            if not bos:
+                self.log("'Mevkini koru' kutusu ekranda bulunamadı, işaretlemeden devam ediliyor.", "UYARI")
+                return False
+            self.log("'Saldırıdan sonra mevkini koru' işaretleniyor...", "EYLEM")
+            self.eller.insansi_tikla(bos["x"], bos["y"], genislik=20, yukseklik=20)
+            rastgele_bekle(0.5, 0.8)
+        self.log("'Mevkini koru' kutusu 3 denemede işaretlenemedi.", "UYARI")
+        return False
+
+    def _seviye_oku(self, eksi, arti):
+        """Paneldeki 'Seviye: N' yazısını okur (- ve + butonlarının ~50px üstü, kaydırıcıyla birlikte kayar).
+        Okunamazsa None döner."""
+        for deneme in range(4):  # Panel açılırken OCR boş dönebilir
+            if deneme > 0:
+                time.sleep(0.6)
+            self.goz.ekran_goruntusu_al(force=True)  # Önbellekteki eski ekranı okumasın
+            metin = self.goz.bolgesel_yazi_oku(eksi[0] - 30, eksi[1] - 70, arti[0] + 30, eksi[1] - 28, lang='eng') or ""
+            bulunan = re.search(r'[Ss]e\w*\W{1,3}([0-9bB]{1,2})', metin) or re.search(r'(\d+)', metin)
+            if bulunan:
+                seviye = int(bulunan.group(1).replace('b', '6').replace('B', '8'))
+                if 1 <= seviye <= 99:
+                    return seviye
+        return None
+
+    def _seviye_ayarla(self):
+        """Barbar seviyesini paneldeki yazıyı okuyarak ayarlar, gerektiği kadar +/- basar ve doğrular.
+        Seviye zaten doğruysa hiç tıklamaz. Dosyadaki kayda güvenilmez (panel elle veya karakter değişimiyle değişebilir)."""
+        eksi_btn = self.goz.ekranda_resim_bul("barbar_eksi_butonu.png", threshold=0.85, force=True)
+        arti_btn = self.goz.ekranda_resim_bul("barbar_arti_butonu.png", threshold=0.85, force=True)
+        eksi = (eksi_btn["x"], eksi_btn["y"]) if eksi_btn else (142, 581)
+        arti = (arti_btn["x"], arti_btn["y"]) if arti_btn else (668, 580)
+
+        for deneme in range(3):
+            if self.stop_kontrol(): return False
+            mevcut = self._seviye_oku(eksi, arti)
+            if mevcut is None:
+                if deneme == 0:
+                    # Yazı okunamadı: en alta in, sonra hedefe çık
+                    eksi_basma = random.randint(24, 30)
+                    self.log(f"Barbar seviyesi okunamadı, sıfırlanıp hedefe çıkılıyor ({eksi_basma} kez eksi)...", "UYARI")
+                    self._butona_bas(eksi, eksi_basma)
+                    self._butona_bas(arti, max(0, self.hedef_level - 1))
+                    continue
+                self.log("Barbar seviyesi doğrulanamadı, mevcut haliyle devam ediliyor.", "UYARI")
+                break
+
+            if mevcut == self.hedef_level:
+                if deneme == 0:
+                    self.log(f"Barbar seviyesi zaten {self.hedef_level}, +/- gerekmiyor.", "BİLGİ")
+                else:
+                    self.log(f"Barbar seviyesi {self.hedef_level} ayarlandı ve doğrulandı.", "BAŞARILI")
+                break
+
+            fark = self.hedef_level - mevcut
+            self.log(f"Panel Seviye {mevcut}, hedef {self.hedef_level}: {'+' if fark > 0 else '-'}{abs(fark)} basılıyor...", "EYLEM")
+            self._butona_bas(arti if fark > 0 else eksi, abs(fark))
+            time.sleep(0.4)  # Panel güncellensin
+        else:
+            self.log(f"3 denemede barbar seviyesi {self.hedef_level} doğrulanamadı!", "UYARI")
+
+        try:
+            with open(f"barbar_state_{self.port}.txt", "w") as f:
+                f.write(str(self.hedef_level))
+        except:
+            pass
+        return True
+
+    def _butona_bas(self, koord, sayi):
+        for _ in range(sayi):
+            if self.stop_kontrol(): return
+            self.eller.insansi_tikla(koord[0], koord[1], genislik=30, yukseklik=30, hizli_mod=True)
+            time.sleep(log_normal_suresi(0.35, 0.55))
+
+    def _intikal_suresi_oku(self, intikal):
+        """İntikal butonunun altındaki süreyi (00:05:27) saniye olarak okur. Okunamazsa None."""
+        metin = self.goz.bolgesel_yazi_oku(intikal["x"] - 100, intikal["y"] + 20, intikal["x"] + 100, intikal["y"] + 60, lang='eng') or ""
+        bulunan = re.search(r'(\d{1,2}):(\d{2}):(\d{2})', metin)
+        if bulunan:
+            sa, dk, sn = (int(v) for v in bulunan.groups())
+            return sa * 3600 + dk * 60 + sn
+        return None
+
     def _buton_bekle(self, template, timeout=3.0, interval=0.3):
         """Belirli bir template'i timeout süresince bekler (cache bypass)."""
         start = time.time()
@@ -538,12 +566,19 @@ class BarbarAvcisi:
         
         while time.time() - start < timeout:
             if self.stop_kontrol(): return None
+            if template == "caocao_tamamlandi.png":
+                # Sadece sağdaki ordu panelinde (X > 1750) ara: haritadaki çadır benzeri şeyler
+                # yürüyen orduyu "boşa çıktı" gösteriyordu (canlı testte 13 sn'de yanlış alarm)
+                self.goz.ekran_goruntusu_al(force=True)
+                for t in ("caocao_tamamlandi.png", "caocao_tamamlandi2.png"):
+                    panelde = [c for c in self.goz.ekranda_coklu_bul(t, threshold=esik) if c["x"] > 1750]
+                    if panelde:
+                        return max(panelde, key=lambda c: c["guven"])
+                time.sleep(log_normal_suresi(interval * 0.8, interval * 1.5))
+                continue
+
             sonuc = self.fresh_bul(template, threshold=esik)
             if sonuc: return sonuc
-            
-            if template == "caocao_tamamlandi.png":
-                sonuc2 = self.fresh_bul("caocao_tamamlandi2.png", threshold=esik)
-                if sonuc2: return sonuc2
 
             time.sleep(log_normal_suresi(interval * 0.8, interval * 1.5))
         return None
