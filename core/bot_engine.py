@@ -77,6 +77,32 @@ class BotMotoru:
             return max(0, sonraki - time.time())
         return self.tracker.kalan_sure_sn("bina", self._cooldown_sn("bina_dk"))
 
+    def _egitim_kalan_sn(self):
+        """Eğitim görevine kalan süre: Q menüsünden okunan ilk biten eğitimin zamanı (bu karakter için),
+        yoksa normal eğitim beklemesi."""
+        sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("egitim_sonraki_kontrol")
+        if sonraki:
+            return max(0, sonraki - time.time())
+        return self.tracker.kalan_sure_sn("egitim", self._cooldown_sn("egitim_dk"))
+
+    def _egitim_suresi_bekleniyor(self):
+        """Bu karakterde eğitimler sürüyor ve bitiş zamanı biliniyorsa True (karakter döngüsü eğitimi beklemez)."""
+        sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("egitim_sonraki_kontrol")
+        return bool(sonraki and sonraki > time.time())
+
+    def _karakter_ayari_yaz(self, anahtar, deger):
+        aktif = self.get_aktif_karakter_adi()
+        if not aktif:
+            return
+        dosya = f"char_state_{self.port}_{aktif}.json"
+        try:
+            veri = self.karakter_ayarlarini_yukle(aktif)
+            veri[anahtar] = deger
+            with open(dosya, 'w', encoding='utf-8') as f:
+                json.dump(veri, f, indent=2, ensure_ascii=False)
+        except Exception as e:
+            self.log(f"Karakter ayarı yazılamadı ({anahtar}): {e}", "UYARI")
+
     def _bina_koord(self):
         return self.ayarlar.get("bina_koordinatlari", VARSAYILAN_BINA_KOORD)
 
@@ -303,6 +329,8 @@ class BotMotoru:
                     if not (mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk"))):
                         return False
                     gerekli = {g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)}
+                    if self._egitim_suresi_bekleniyor():
+                        gerekli.discard("egitim")
                     return gerekli <= karakterde_yapilanlar
 
                 # --- Hazırda Yapılacak Görev Var mı Kontrolü (Ekran görüntüsü almadan önce) ---
@@ -312,7 +340,7 @@ class BotMotoru:
                     gorev_hazir = True
                 elif mod_aktif("rss_aktif") and self.tracker.hazir_mi("rss", self._cooldown_sn("rss_dk")):
                     gorev_hazir = True
-                elif mod_aktif("egitim_aktif") and self.tracker.hazir_mi("egitim", self._cooldown_sn("egitim_dk")):
+                elif mod_aktif("egitim_aktif") and self._egitim_kalan_sn() <= 0:
                     gorev_hazir = True
                 elif mod_aktif("bina_aktif", False) and self._bina_kalan_sn() <= 0:
                     gorev_hazir = True
@@ -329,10 +357,10 @@ class BotMotoru:
                     min_bekleme = float('inf')
                     if mod_aktif("barbar_aktif", False): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("barbar", self._cooldown_sn("barbar_dk")))
                     if mod_aktif("rss_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("rss", self._cooldown_sn("rss_dk")))
-                    if mod_aktif("egitim_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("egitim", self._cooldown_sn("egitim_dk")))
+                    if mod_aktif("egitim_aktif"): min_bekleme = min(min_bekleme, self._egitim_kalan_sn())
                     if mod_aktif("bina_aktif", False): min_bekleme = min(min_bekleme, self._bina_kalan_sn())
                     # Toplama/eğitim bu karakterde yapılmadıysa karakter beklemesi uyandırmasın (onlar zaten kendi sürelerinde uyandırır)
-                    if mod_aktif("karakter_dongusu", False) and {g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)} <= karakterde_yapilanlar:
+                    if mod_aktif("karakter_dongusu", False) and ({g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)} - ({"egitim"} if self._egitim_suresi_bekleniyor() else set())) <= karakterde_yapilanlar:
                         min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("karakter", self._cooldown_sn("karakter_dk")))
                     if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("hastane", self._cooldown_sn("hastane_dk")))
                     if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("gorev", self._cooldown_sn("gorev_dk")))
@@ -470,7 +498,7 @@ class BotMotoru:
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "egitim":
-                            if mod_aktif("egitim_aktif") and self.tracker.hazir_mi("egitim", self._cooldown_sn("egitim_dk")):
+                            if mod_aktif("egitim_aktif") and self._egitim_kalan_sn() <= 0:
                                 self.log(">>> GÖREV: Asker Eğitimi başlıyor...", "SİSTEM")
                                 egitim = EgitimGorevi(
                                     port=self.port, stop_event=stop_event,
@@ -479,8 +507,9 @@ class BotMotoru:
                                 )
                                 egitim.baslat()
                                 self.tracker.guncelle("egitim")
+                                self._karakter_ayari_yaz("egitim_sonraki_kontrol", egitim.sonraki_kontrol)
                                 karakterde_yapilanlar.add("egitim")
-                                self.log(f"Asker Eğitimi tamamlandı. Sonraki: {self._cooldown_sn('egitim_dk')//60} dk sonra.", "UYARI")
+                                self.log(f"Asker Eğitimi tamamlandı. Sonraki: {int(self._egitim_kalan_sn())//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "bina":

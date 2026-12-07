@@ -12,6 +12,8 @@ class EgitimGorevi:
         self.goz = goz if goz else EkranOkuyucu(port=self.port)
         self.eller = eller if eller else EmulatorBaglantisi(port=self.port)
         self.bina_koord = bina_koordinatlari or {}
+        # Q menüsünden okunan en kısa eğitimin bitişi (+5-10 dk pay); okunamazsa None
+        self.sonraki_kontrol = None
 
     def log(self, mesaj, tur="GÖREV"):
         log_yaz(mesaj, tur, etiket=f"Eğitim-{self.port}")
@@ -82,6 +84,7 @@ class EgitimGorevi:
                 self.log("Tamamlanmış asker bulunamadı, boşta duran eğitim binaları kontrol ediliyor...", "BİLGİ")
                 self.bostakileri_egit()
                 if self.stop_kontrol(): break
+                self.egitim_surelerini_oku()
                 self.log("Menü kapatılıyor.", "BİLGİ")
                 kapat_koord = self.fresh_bul("kapat_butonu.png", threshold=0.7)
                 if kapat_koord:
@@ -165,6 +168,66 @@ class EgitimGorevi:
             rastgele_bekle(1.5, 2.0)
 
         self.log("--- ASKER EĞİTİM PROTOKOLÜ TAMAMLANDI ---")
+
+    def egitim_surelerini_oku(self):
+        """
+        Q menüsündeki 'Birim Eğitimi' satırlarından kalan eğitim sürelerini okur ("Eğitim 01:38:49").
+        En kısa süre + 5-10 dk rastgele pay -> self.sonraki_kontrol (bot o zamana kadar eğitime bakmaz).
+        Hiç süre okunamazsa None kalır, bot normal eğitim beklemesini kullanır.
+        """
+        import re
+        import time
+        import random
+        from tasks.build import BinaGorevi
+
+        self.sonraki_kontrol = None
+        try:
+            # Q menüsü kapalıysa (boştaki binaya gidilince kapanır) tekrar aç
+            if not self.q_menusu_acik_mi():
+                carpi = kapatma_butonu_bul(self.goz, threshold=0.7)
+                if carpi:
+                    self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
+                    rastgele_bekle(1.0, 1.5)
+                q_koord = self.fresh_bul("q_butonu.png", threshold=0.75)
+                if q_koord:
+                    self.eller.insansi_tikla(merkez_x=q_koord["x"], merkez_y=q_koord["y"],
+                                             genislik=q_koord.get("w", 0), yukseklik=q_koord.get("h", 0))
+                    rastgele_bekle(1.5, 2.0)
+            self.birim_egitimi_bolumunu_ac()
+
+            egitim_baslik = self.fresh_bul("birim_egitimi_baslik.png", threshold=0.85)
+            sonraki_baslik = self.q_menusu_acik_mi()
+            if not egitim_baslik or not sonraki_baslik or sonraki_baslik["y"] <= egitim_baslik["y"]:
+                self.log("Eğitim süreleri okunamadı (Q menüsü başlıkları bulunamadı).", "UYARI")
+                return None
+
+            # Satırlar başlığın ~102 px altından başlar, 98 px arayla dizilir; süre çubuğun içinde yazar
+            sureler, bosta = [], 0
+            cubuk_y = egitim_baslik["y"] + 102
+            while cubuk_y < sonraki_baslik["y"] - 30:
+                metin = self.goz.bolgesel_yazi_oku(125, cubuk_y - 16, 440, cubuk_y + 16, lang='tur') or ""
+                sure = BinaGorevi.sure_metnini_coz(metin) if re.search(r'\d', metin) else None
+                if sure:
+                    sureler.append(sure)
+                else:
+                    bosta += 1
+                cubuk_y += 98
+
+            if not sureler:
+                self.log("Eğitimde olan bina yok ya da süreler okunamadı, normal eğitim beklemesi kullanılacak.", "BİLGİ")
+                return None
+
+            en_kisa = min(sureler)
+            pay = random.randint(300, 600)
+            self.sonraki_kontrol = time.time() + en_kisa + pay
+            ek = f", {bosta} bina boşta/tamamlanmış" if bosta else ""
+            self.log(f"⏱️ Eğitim süreleri: {', '.join(f'{s_ // 60} dk' for s_ in sureler)}{ek}. "
+                     f"İlk biten eğitim için {time.strftime('%H:%M', time.localtime(self.sonraki_kontrol))}'de "
+                     f"tekrar bakılacak (+{pay // 60} dk pay).", "BİLGİ")
+            return self.sonraki_kontrol
+        except Exception as e:
+            self.log(f"Eğitim süreleri okunurken hata: {e}", "UYARI")
+            return None
 
     def q_menusu_acik_mi(self):
         """Q menüsünde 'Birim İyileştirme' başlığı görünüyorsa menü açıktır, başlığın konumunu döner.
