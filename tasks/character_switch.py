@@ -8,11 +8,12 @@ from vision.screen_reader import EkranOkuyucu
 from core.adb_client import EmulatorBaglantisi
 
 class KarakterGorevi:
-    def __init__(self, port, stop_event=None):
+    def __init__(self, port, stop_event=None, goz=None, eller=None):
         self.port = str(port)
         self.stop_event = stop_event
-        self.goz = EkranOkuyucu(port=self.port)
-        self.eller = EmulatorBaglantisi(port=self.port)
+        # Motorun mevcut bağlantıları verilirse onları kullan (her seferinde yeni ADB bağlantısı açılmasın)
+        self.goz = goz if goz else EkranOkuyucu(port=self.port)
+        self.eller = eller if eller else EmulatorBaglantisi(port=self.port)
         
         # Kullanıcıdan gelen koordinatlar
         self.koordinatlar = {
@@ -200,7 +201,10 @@ class KarakterGorevi:
                             return True
                         
                         self.log("Hala yükleniyor veya giriş ekranında... (2 sn bekleniyor)", "EYLEM")
-                        time.sleep(2)
+                        if self.stop_event:
+                            self.stop_event.wait(2)
+                        else:
+                            time.sleep(2)
                     
                     self.log("45 saniye geçti ama şehir yüklenemedi!", "HATA")
                     return False

@@ -60,7 +60,10 @@ class GorevGorevi:
 
         # 4. Menüden çık
         for _ in range(2):
-            carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.8)
+            # Menü zaten kapandıysa (şehirdeysek) dur: aksi halde şehirde boşa tıklayıp bir bina açabiliyordu
+            if self.goz.sehirde_miyim():
+                break
+            carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.8, force=True)
             if carpi:
                 self.eller.insansi_tikla(carpi["x"], carpi["y"])
                 rastgele_bekle(1.0, 1.5)

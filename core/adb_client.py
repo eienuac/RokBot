@@ -19,7 +19,7 @@ class EmulatorBaglantisi:
         subprocess.run(f'"{self.adb_yolu}" connect 127.0.0.1:{self.port}', shell=True, capture_output=True)
         log_yaz(f"ADB: 127.0.0.1:{self.port} adresine bağlantı aktif.", "BAĞLANTI", etiket=self.port)
 
-        # YENİ: Kalıcı ADB Boru Hattı (Persistent Shell)
+        # Anti-Cheat: Lazy Shell — sadece komut anında açılır, 5sn boşta kalınca otomatik kapanır
         from core.persistent_adb import PersistentADB
         self.persistent_shell = PersistentADB(self.adb_yolu, self.port)
 

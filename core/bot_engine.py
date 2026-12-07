@@ -12,11 +12,11 @@ from tasks.build import BinaGorevi
 from tasks.barbar import BarbarAvcisi
 from tasks.hospital import HastaneGorevi
 from tasks.character_switch import KarakterGorevi
-from utils.navigation import sehre_don_garanti
+from utils.navigation import sehre_don_garanti, kapatma_butonu_bul
 import os
 import json
 
-# VarsayÄ±lan bina koordinatlarÄ± (1920x1080)
+# Varsayılan bina koordinatları (1920x1080)
 VARSAYILAN_BINA_KOORD = {
     "kisla":    [400, 246],
     "okculuk":  [461, 304],
@@ -35,8 +35,8 @@ VARSAYILAN_COOLDOWN = {
     "mola_dk":     45,
     "gorev_dk":    60,
     "hastane_dk":  15,
-    "barbar_dk":   20, # AP kontrol sÄ±klÄ±ÄŸÄ± (dakika)
-    "kesif_dk":    15, # KeÅŸifÃ§i kontrol sÄ±klÄ±ÄŸÄ± (dakika)
+    "barbar_dk":   20, # AP kontrol sıklığı (dakika)
+    "kesif_dk":    15, # Keşifçi kontrol sıklığı (dakika)
 }
 
 
@@ -52,11 +52,11 @@ class BotMotoru:
         self.tracker = CooldownTracker(self.port)
         self.zamanlayici = OyunZamanlayici(self.port)
 
-    def log(self, mesaj, tur="BÄ°LGÄ°"):
+    def log(self, mesaj, tur="BİLGİ"):
         log_yaz(mesaj, tur, etiket=f"{self.hesap_adi} ({self.port})")
 
     def _cooldown_sn(self, anahtar):
-        # Ã–nce karakter state'inden oku (karakter bazlÄ± cooldownlar birincil)
+        # Önce karakter state'inden oku (karakter bazlı cooldownlar birincil)
         aktif = self.get_aktif_karakter_adi()
         if aktif:
             char_state = self.karakter_ayarlarini_yukle(aktif)
@@ -74,7 +74,7 @@ class BotMotoru:
 
     def _rss_ayarlari(self):
         return self.ayarlar.get("rss_ayarlari", {
-            "hedef_kaynak": "gÄ±da",
+            "hedef_kaynak": "gıda",
             "hedef_kaynak_2": "",
             "max_level": 5,
             "min_level": 2,
@@ -85,7 +85,7 @@ class BotMotoru:
             y, x = 680, 1880
             r, g, b = self.goz.piksel_rengi_al(x, y)
             if self.goz.renk_yakin_mi((r, g, b), (230, 0, 0), tolerans=40):
-                self.log("ğŸ¤ Ä°ttifak yardÄ±mÄ± talebi gÃ¶rÃ¼ldÃ¼, basÄ±lÄ±yor...", "SÄ°STEM")
+                self.log("🤝 İttifak yardımı talebi görüldü, basılıyor...", "SİSTEM")
                 self.eller.insansi_tikla(merkez_x=1870, merkez_y=710, genislik=40, yukseklik=40)
                 return True
         except:
@@ -93,7 +93,7 @@ class BotMotoru:
         return False
 
     def ap_dolu_mu_kontrol(self):
-        """AP dolum ikonunu kontrol eder (Barbar avÄ± iÃ§in)."""
+        """AP dolum ikonunu kontrol eder (Barbar avı için)."""
         self.goz.ekran_goruntusu_al(force=True)
         sonuc = self.goz.ekranda_resim_bul("ap_dolum.png", threshold=0.75)
         return sonuc is not None
@@ -115,7 +115,8 @@ class BotMotoru:
         if harita_butonu:
             self.log("Kurtarma Protokolü: sehir_butonu_new.png görüldü, MAP'TEYİZ. Şehre dönülüyor...", "UYARI")
             self.eller.insansi_tikla(harita_butonu["x"], harita_butonu["y"], genislik=harita_butonu.get("w", 40), yukseklik=harita_butonu.get("h", 40))
-            time.sleep(2.5)
+            # Animasyonun (bulutların) bitip şehrin tamamen yüklenmesi için yeterince bekle
+            time.sleep(random.uniform(4.0, 5.0))
         else:
             self.log("Kurtarma Protokolü: Harita/Şehir butonu bulunamadı. MENÜDE varsayılıyor...", "UYARI")
             self.log("Güvenlik amacıyla önce boşluğa tıklanıyor...", "EYLEM")
@@ -124,26 +125,27 @@ class BotMotoru:
             
             self.log("Sol alt varsayılan butona tıklanıyor (X:85, Y:995)...", "EYLEM")
             self.eller.insansi_tikla(merkez_x=85, merkez_y=995, genislik=40, yukseklik=40)
-            time.sleep(2.5)
+            time.sleep(random.uniform(4.0, 5.0))
             
         self.goz.ekran_goruntusu_al(force=True)
-        if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70) is not None:
+        # force=True eklendi çünkü önceki durumlardan kalan "bulunamadı" cache'ini atlaması gerekiyor
+        if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
             self.log("Kurtarma Protokolü: Tıklama sonrası şehir doğrulandı.", "BAŞARILI")
             return
         else:
             self.log("Kurtarma Protokolü: Tıklama işe yaramadı, açık menü aranıyor...", "HATA")
             # Açık menü kalmış olma ihtimaline karşı eski çarpı kapatma mantığı
             for i in range(3):
-                carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.7)
-                if not carpi:
-                    carpi = self.goz.ekranda_resim_bul("kapat_butonu.png", threshold=0.7)
-                
+                # force=True: Önceki adımlarda bulunamayan butonlar 25sn soğumaya girer, kurtarma sırasında bunu atla
+                # Çarpı, kapat ve templates/kapatma/ klasöründeki tüm X'ler (teklif pencereleri vb.)
+                carpi = kapatma_butonu_bul(self.goz, threshold=0.7)
+
                 if carpi:
                     self.log(f"Çarpı/Kapat bulundu, basılıyor (Adım {i+1})...", "EYLEM")
                     self.eller.insansi_tikla(carpi["x"], carpi["y"])
                     time.sleep(1.5)
                 else:
-                    geri = self.goz.ekranda_resim_bul("geri_butonu.png", threshold=0.7)
+                    geri = self.goz.ekranda_resim_bul("geri_butonu.png", threshold=0.7, force=True)
                     if geri:
                         self.log(f"Geri butonu bulundu, basılıyor (Adım {i+1})...", "EYLEM")
                         self.eller.insansi_tikla(geri["x"], geri["y"])
@@ -155,19 +157,22 @@ class BotMotoru:
                         time.sleep(1.2)
                 
                 # Her tıklama sonrası şehir ekranına (veya haritaya) dönüp dönmediğimizi kontrol et
-                self.goz.ekran_goruntusu_al(force=True)
-                if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70) is not None:
+                if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
                     self.log("Kurtarma Protokolü: Menü kapatıldıktan sonra şehir doğrulandı.", "BAŞARILI")
                     return
-                elif self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70) is not None:
+                harita_btn = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70, force=True)
+                if harita_btn is not None:
                     self.log("Kurtarma Protokolü: Menüden çıkınca haritaya düşüldü, şehre dönülüyor...", "UYARI")
-                    harita_btn = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70)
                     self.eller.insansi_tikla(harita_btn["x"], harita_btn["y"])
                     time.sleep(2.5)
-                    self.goz.ekran_goruntusu_al(force=True)
-                    if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70) is not None:
+                    if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
                         self.log("Kurtarma Protokolü: Harita üzerinden şehre dönüldü.", "BAŞARILI")
                         return
+
+            # 3 denemede de şehir doğrulanamadı: sessizce bitirme, son bir garantili dönüş dene
+            self.log("Kurtarma Protokolü: 3 denemede şehre dönülemedi, son çare garantili dönüş deneniyor...", "UYARI")
+            if not sehre_don_garanti(self.eller, self.goz, self.log):
+                self.log("Kurtarma Protokolü: Şehir doğrulanamadı! Bot bir sonraki görevde tekrar deneyecek.", "HATA")
 
     def get_aktif_karakter_adi(self):
         state_dosyasi = f"character_state_{self.port}.json"
@@ -196,25 +201,22 @@ class BotMotoru:
 
         moduller = self.ayarlar.get("moduller", {})
         rss_ayar = self._rss_ayarlari()
-        hedef = rss_ayar.get("hedef_kaynak", "gÄ±da")
+        hedef = rss_ayar.get("hedef_kaynak", "gıda")
         hedef_2 = rss_ayar.get("hedef_kaynak_2", "")
-        # Eski ayarlar iÃ§in uyumluluk
+        # Eski ayarlar için uyumluluk
         if "toplama_ayarlari" in self.ayarlar:
             hedef = self.ayarlar["toplama_ayarlari"].get("hedef_kaynak", hedef)
             hedef_2 = self.ayarlar["toplama_ayarlari"].get("hedef_kaynak_2", hedef_2)
 
         self.log(f"Motor ateşlendi! (Rastgele Cooldown Modu) Ana hedef: {hedef.upper()}")
+        
+        # Kullanıcının "Başlat" butonuna basması, botun 'hemen çalışması' istendiği anlamına gelir.
+        # Bu yüzden diskteki eski cooldown verilerini sıfırlıyoruz.
+        self.tracker.veriler.clear()
+        self.tracker._kaydet()
+        self.log("Başlangıç tetiklemesi yapıldı, görevler sıfırlandı, hemen başlanıyor...", "SİSTEM")
 
         try:
-            # Anti-Cheat: Başlangıç Isınma Dönemi
-            # Gerçek oyuncular oyunu açtığında hemen görev yapmaz, önce bakar
-            isinma = random.randint(30, 120)
-            self.log(f"🔄 Isınma dönemi: {isinma} saniye ekrana bakılıyor...", "SİSTEM")
-            if stop_event:
-                if stop_event.wait(isinma): return
-            else:
-                time.sleep(isinma)
-
             while not (stop_event and stop_event.is_set()):
 
                 # --- SEANS/MOLA KONTROLÜ (Anti-Cheat: 7/24 aktif olmayı engeller) ---
@@ -315,6 +317,8 @@ class BotMotoru:
                 self.goz.set_gorev_modu(True)
                 try:
                     self.kurtarma_kontrolu()
+                except Exception as e:
+                    self.log(f"İlk arayüz temizliğinde hata oluştu: {e} — görevlere devam ediliyor.", "HATA")
                 finally:
                     self.goz.set_gorev_modu(False)
                 if stop_event and stop_event.is_set(): break
@@ -347,8 +351,11 @@ class BotMotoru:
 
                 for gorev_adi in gorev_listesi:
                     # Anti-Cheat: Görevler arası rastgele mikro-bekleme (burst pattern'i kır)
-                    time.sleep(log_normal_suresi(2.0, 8.0))
-                    if stop_event and stop_event.is_set(): break
+                    ara_bekleme = log_normal_suresi(2.0, 8.0)
+                    if stop_event:
+                        if stop_event.wait(ara_bekleme): break
+                    else:
+                        time.sleep(ara_bekleme)
 
                     self.goz.set_gorev_modu(True)
                     try:
@@ -423,7 +430,7 @@ class BotMotoru:
                         elif gorev_adi == "karakter":
                             if mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk")):
                                 self.log(">>> GÖREV: Karakter Değişimi başlıyor...", "SİSTEM")
-                                kg = KarakterGorevi(port=self.port, stop_event=stop_event)
+                                kg = KarakterGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
                                 kg.baslat()
                                 self.tracker.guncelle("karakter")
                                 self.log(f"Karakter Değişimi tamamlandı. Sonraki: {self._cooldown_sn('karakter_dk')//60} dk sonra.", "UYARI")
@@ -456,6 +463,13 @@ class BotMotoru:
                                 self.tracker.guncelle("kesif")
                                 self.log(f"Keşifçi Görevi tamamlandı. Sonraki: {self._cooldown_sn('kesif_dk')//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
+                    except Exception as e:
+                        # Tek bir görevdeki hata tüm botu durdurmasın: logla, ekranı kurtar, sıradaki göreve geç
+                        self.log(f"'{gorev_adi}' görevinde hata oluştu: {e} — sıradaki göreve geçiliyor.", "HATA")
+                        try:
+                            self.kurtarma_kontrolu()
+                        except Exception as e2:
+                            self.log(f"Hata sonrası kurtarma da başarısız: {e2}", "HATA")
                     finally:
                         self.goz.set_gorev_modu(False)
 
@@ -474,6 +488,8 @@ class BotMotoru:
                         if random.random() < 0.03:
                             self.rastgele_mail_bak()
                         self.kurtarma_kontrolu()
+                    except Exception as e:
+                        self.log(f"İnsansı davranış sırasında hata oluştu: {e} — devam ediliyor.", "HATA")
                     finally:
                         self.goz.set_gorev_modu(False)
 
@@ -497,36 +513,17 @@ class BotMotoru:
             aktif_hedef, aktif_hedef_2 = hedef_2, hedef
 
         rss = KaynakToplayici(
-            port=self.port, hedef_kaynak=aktif_hedef,
+            port=self.port, hedef_kaynak=aktif_hedef, hedef_kaynak_2=aktif_hedef_2,
             stop_event=stop_event, goz=self.goz, eller=self.eller,
             max_level=max_level, min_level=min_level
         )
-        haritadan_devam = False
-        while True:
-            if stop_event and stop_event.is_set(): break
-            sonuc = rss.baslat(haritadan_devam=haritadan_devam)
-            if sonuc is True:
-                haritadan_devam = True
-                time.sleep(1)
-            elif sonuc == "DOLU":
-                break
-            elif sonuc is False:
-                if aktif_hedef_2:
-                    rss2 = KaynakToplayici(
-                        port=self.port, hedef_kaynak=aktif_hedef_2,
-                        max_level=max_level, min_level=min_level
-                    )
-                    while True:
-                        r2 = rss2.baslat(haritadan_devam=True)
-                        if r2 is not True: break
-                        time.sleep(1)
-                break
-            else:
-                break
+        # baslat() artık tüm kıtaları kendi içinde gönderiyor ve ilk kaynak biterse hedefler arasında geçiş yapıyor.
+        sonuc = rss.baslat()
 
         self.log("Kaynak arama işlemi sona erdi.", "BİLGİ")
 
     def dikkati_dagil(self):
+        return  # Şimdilik inaktif
         sure = random.randint(45, 150)
         self.log(f"--- DİKKAT DAĞILDI: {sure} sn duraksama ---", "GİZLİ")
         if random.random() < 0.4:
@@ -543,31 +540,31 @@ class BotMotoru:
         return
         try:
             if self.goz.sehirde_miyim():
-                # 1. ÅEHÄ°R Ä°Ã‡Ä°NDE RASTGELE GEZÄ°NTÄ° (Her seferinde farklÄ± yÃ¶n)
-                self.log("Åehir iÃ§inde rastgele etrafa bakÄ±lÄ±yor...", "GÄ°ZLÄ°")
+                # 1. ŞEHİR İÇİNDE RASTGELE GEZİNTİ (Her seferinde farklı yön)
+                self.log("Şehir içinde rastgele etrafa bakılıyor...", "GİZLİ")
                 for _ in range(random.randint(1, 3)):
                     yon = random.choice(["sola", "saga", "yukari", "asagi", "capraz"])
-                    x1, y1 = 960, 540 # Merkezden baÅŸla
+                    x1, y1 = 960, 540 # Merkezden başla
                     if yon == "sola": x2, y2 = x1 + random.randint(200, 500), y1 + random.randint(-50, 50)
                     elif yon == "saga": x2, y2 = x1 - random.randint(200, 500), y1 + random.randint(-50, 50)
                     elif yon == "yukari": x2, y2 = x1 + random.randint(-50, 50), y1 + random.randint(200, 500)
                     elif yon == "asagi": x2, y2 = x1 + random.randint(-50, 50), y1 - random.randint(200, 500)
                     else: x2, y2 = x1 + random.choice([-1, 1])*random.randint(200, 400), y1 + random.choice([-1, 1])*random.randint(200, 400)
                     
-                    # Åehri kaydÄ±r
+                    # Şehri kaydır
                     self.eller.insansi_kaydir(x1, y1, x2, y2, duration_ms=random.randint(400, 800))
                     time.sleep(log_normal_suresi(0.8, 1.5))
                 
-                # 2. Haritaya geÃ§iÅŸ butonu
+                # 2. Haritaya geçiş butonu
                 self.eller.insansi_tikla(85, 995, genislik=35, yukseklik=35)
                 time.sleep(3)
             
-            # %30 ihtimalle zoom yap (gerÃ§ek oyuncular sÃ¼rekli zoom yapar)
+            # %30 ihtimalle zoom yap (gerçek oyuncular sürekli zoom yapar)
             if random.random() < 0.30:
                 self._harita_zoom()
             
             if random.random() < 0.7:
-                # KoordinatlarÄ± 80-120 piksel sapma ile tamamen dinamik yapalÄ±m
+                # Koordinatları 80-120 piksel sapma ile tamamen dinamik yapalım
                 start_x = 800 + random.randint(-60, 60)
                 start_y = 400 + random.randint(-60, 60)
                 end_x = 1100 + random.randint(-60, 60)
@@ -585,17 +582,17 @@ class BotMotoru:
                 self.eller.insansi_kaydir(x1, y1, x2, y2)
                 time.sleep(log_normal_suresi(1.0, 2.5))
             
-            # %25 ihtimalle zoom tekrarla (zoom-out yaptÄ±ysa zoom-in yap ve tersi)
+            # %25 ihtimalle zoom tekrarla (zoom-out yaptıysa zoom-in yap ve tersi)
             if random.random() < 0.25:
                 pass
             
             sehre_don_garanti(self.eller, self.goz, self.log)
         except Exception as e:
-            self.log(f"Rastgele davranÄ±ÅŸ hatasÄ±: {e}", "GÄ°ZLÄ°")
+            self.log(f"Rastgele davranış hatası: {e}", "GİZLİ")
 
 
     def rastgele_menu_etkilesimi(self):
-        self.log("Ä°nsansÄ± davranÄ±ÅŸ: MenÃ¼ etkileÅŸimi...", "GÄ°ZLÄ°")
+        self.log("İnsansı davranış: Menü etkileşimi...", "GİZLİ")
         menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7)
         if menu_btn:
             self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"], genislik=30, yukseklik=40)
@@ -607,14 +604,14 @@ class BotMotoru:
             rastgele_bekle(1.0, 2.0)
 
     def rastgele_profil_bak(self):
-        self.log("Ä°nsansÄ± davranÄ±ÅŸ: Profil kontrolÃ¼...", "GÄ°ZLÄ°")
+        self.log("İnsansı davranış: Profil kontrolü...", "GİZLİ")
         self.eller.insansi_tikla(75, 60, genislik=40, yukseklik=40)
         rastgele_bekle(3.0, 6.0)
         self.eller.insansi_tikla(1800, 60, genislik=30, yukseklik=30)
         rastgele_bekle(1.0, 2.0)
 
     def rastgele_sohbet_bak(self):
-        self.log("Ä°nsansÄ± davranÄ±ÅŸ: Sohbet kontrolÃ¼...", "GÄ°ZLÄ°")
+        self.log("İnsansı davranış: Sohbet kontrolü...", "GİZLİ")
         chat_btn = self.goz.ekranda_resim_bul("ittifak_sohbeti.png", threshold=0.7)
         if chat_btn:
             self.eller.insansi_tikla(chat_btn["x"], chat_btn["y"], genislik=50, yukseklik=20)
@@ -630,10 +627,10 @@ class BotMotoru:
                 self.eller.insansi_tikla(50, 50, genislik=30, yukseklik=30)
             rastgele_bekle(1.0, 2.0)
         else:
-            self.log("Sohbet butonu bulunamadÄ±, atlanÄ±yor.", "GÄ°ZLÄ°")
+            self.log("Sohbet butonu bulunamadı, atlanıyor.", "GİZLİ")
 
     def rastgele_mail_bak(self):
-        self.log("Ä°nsansÄ± davranÄ±ÅŸ: Mail kontrolÃ¼...", "GÄ°ZLÄ°")
+        self.log("İnsansı davranış: Mail kontrolü...", "GİZLİ")
         menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7)
         if menu_btn:
             self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"])

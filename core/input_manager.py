@@ -300,11 +300,11 @@ class InputManager:
             return hold_time_ms + random.uniform(-15, 20)
 
         if random.random() < 0.30:
-            # Hızlı refleks tıklaması (Artırıldı: ~100ms)
-            return max(85, random.gauss(110, 15))
+            # Hızlı refleks tıklaması (~65ms)
+            return max(40, random.gauss(65, 12))
         else:
-            # Normal düşünülmüş tıklama (Artırıldı: ~180ms)
-            return max(130, min(400, random.gauss(180, 40)))
+            # Normal düşünülmüş tıklama (~120ms)
+            return max(70, min(220, random.gauss(120, 25)))
 
     def human_tap(self, x, y, variance=4, hold_time_ms=None):
         """Anti-Cheat Hardened Touch Event.

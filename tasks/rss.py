@@ -10,9 +10,10 @@ from utils.navigation import sehre_don_garanti
 
 
 class KaynakToplayici:
-    def __init__(self, port, hedef_kaynak, max_level=6, min_level=1, stop_event=None, goz=None, eller=None):
+    def __init__(self, port, hedef_kaynak, max_level=6, min_level=1, stop_event=None, goz=None, eller=None, hedef_kaynak_2=None):
         self.port = str(port)
         self.hedef = hedef_kaynak
+        self.hedef_2 = hedef_kaynak_2
         self.max_level = max_level
         self.min_level = min_level
         self.stop_event = stop_event
@@ -57,20 +58,235 @@ class KaynakToplayici:
     def sehre_don(self):
         return sehre_don_garanti(self.eller, self.goz, self.log)
 
-    def sehre_don_intikal_sonrasi(self):
-        # Boş alan tıklaması (Geniş bir alana yayıyoruz)
-        self.eller.insansi_tikla(merkez_x=90, merkez_y=980, genislik=40, yukseklik=40) 
-        rastgele_bekle(0.5, 0.8)
-        self.eller.insansi_tikla(merkez_x=90, merkez_y=980, genislik=40, yukseklik=40)
+    def _arama_menusu_ac(self):
+        """Haritada arama menüsünü açıp kaynak ikonuna basar. hedef_x,hedef_y döner."""
+        hedef_k = self.hedef.lower()
+        kaynak_buton_isimleri = {
+            "gıda": "search_icon_food.png", "odun": "search_icon_wood.png", 
+            "taş": "search_icon_stone.png", "altın": "search_icon_gold.png"
+        }
+        yedek_koordinatlar = {
+            "gıda": (660, 950), "odun": (960, 950), "taş": (1230, 950), "altın": (1530, 950)
+        }
+        hedef_x, hedef_y = yedek_koordinatlar.get(hedef_k, yedek_koordinatlar["odun"])
+
+        # Arama butonuna bas
+        self.log("Arama menüsü açılıyor...", "EYLEM")
+        arama_btn = self.goz.ekranda_resim_bul("arama_butonu.png", threshold=0.7)
+        if arama_btn:
+            self.eller.insansi_tikla(arama_btn["x"], arama_btn["y"], genislik=arama_btn["w"], yukseklik=arama_btn["h"])
+        else:
+            self.eller.insansi_tikla(merkez_x=80, merkez_y=820, genislik=50, yukseklik=50)
+        rastgele_bekle(0.7, 1.2)
+
+        # Kaynak ikonuna bas
+        ikon_adi = kaynak_buton_isimleri.get(hedef_k)
+        ikon_pos = self.goz.ekranda_resim_bul(ikon_adi, threshold=0.7) if ikon_adi else None
+        
+        if ikon_pos:
+            self.eller.insansi_tikla(ikon_pos["x"], ikon_pos["y"], genislik=ikon_pos["w"], yukseklik=ikon_pos["h"])
+            hedef_x, hedef_y = ikon_pos["x"], ikon_pos["y"]
+        else:
+            self.eller.insansi_tikla(merkez_x=hedef_x, merkez_y=hedef_y, genislik=80, yukseklik=80)
+        
+        rastgele_bekle(0.7, 1.2)
+        return hedef_x, hedef_y
+
+    def _seviye_ayarla(self, hedef_x, hedef_y):
+        """Kaynak arama seviyesini ayarla (+/- butonları ile)."""
+        if getattr(self, 'seviye_ayarlandi', False):
+            self.log(f"Seviye zaten ayarlı (Hedef: {self.max_level}), +/- geçiliyor.", "BİLGİ")
+            return
+
+        kayitli = self._kayitli_seviye_oku()
+        
+        if kayitli is not None and kayitli == self.max_level:
+            self.log(f"Seviye zaten bellekte {kayitli} (hedef: {self.max_level}), +/- atlanıyor.", "BİLGİ")
+        else:
+            # Seviyeyi güvenli şekilde ayarlamak için önce sıfırlıyoruz (Level 1'e çek)
+            eksi_butonu_x = hedef_x - 180
+            eksi_butonu_y = 640
+            eksi_basma_sayisi = random.randint(5, 10)
+            self.log(f"Seviye sıfırlanıyor ({eksi_basma_sayisi} kez eksi)...", "EYLEM")
+            for _ in range(eksi_basma_sayisi):
+                self.eller.insansi_tikla(merkez_x=eksi_butonu_x, merkez_y=eksi_butonu_y, genislik=20, yukseklik=20, hizli_mod=True)
+                time.sleep(log_normal_suresi(0.35, 0.55))
+            
+            # Şimdi hedef max_level'e getir
+            arti_butonu_x = hedef_x + 180
+            arti_butonu_y = 640
+            arti_sayisi = max(0, self.max_level - 1)
+            self.log(f"Seviye ayarlanıyor: +{arti_sayisi} basılacak (Hedef: {self.max_level})", "EYLEM")
+            for _ in range(arti_sayisi):
+                self.eller.insansi_tikla(merkez_x=arti_butonu_x, merkez_y=arti_butonu_y, genislik=30, yukseklik=30, hizli_mod=True)
+                time.sleep(log_normal_suresi(0.35, 0.55))
+            
+            # Seviyeyi belleğe kaydet
+            self._seviye_kaydet(self.max_level)
+            self.log(f"Seviye {self.max_level} belleğe kaydedildi.", "BİLGİ")
+        
+        self.seviye_ayarlandi = True
+
+    def _kaynak_bul_ve_topla_tikla(self, hedef_x, hedef_y, guncel_seviye):
+        """Ara butonuna bas, kaynak bul, topla butonuna tıkla. True/False döner."""
+        ara_butonu_x = hedef_x
+        ara_butonu_y = 740
+
+        self.log(f"Seviye {guncel_seviye} {self.hedef} aranıyor...", "EYLEM")
+        self.eller.insansi_tikla(merkez_x=ara_butonu_x, merkez_y=ara_butonu_y, genislik=100, yukseklik=40)
+        
+        # Kamera kayması (Pan) için yeterli süre bekle (Kullanıcı isteği: 2.5 saniye civarı)
+        rastgele_bekle(2.0, 2.6)
+
+        # Şimdi topla butonunu ara
+        buton_koordinati = self.goz.ekranda_resim_bul("topla_butonu.png", threshold=0.70)
+        
+        if buton_koordinati:
+            rastgele_bekle(0.8, 2.5, bilgi_ver=False)
+            guven = buton_koordinati.get("guven", 0)
+            self.log(f"Topla butonu bulundu (Benzerlik: %{guven*100:.2f})! Tıklanıyor...", "BAŞARILI")
+            self.eller.insansi_tikla(
+                merkez_x=buton_koordinati["x"], 
+                merkez_y=buton_koordinati["y"],
+                genislik=buton_koordinati.get("w", 0),
+                yukseklik=buton_koordinati.get("h", 0),
+                standart_sapma=25
+            )
+            rastgele_bekle(2.0, 3.0)
+            return True
+        
+        return False
+
+    def _kita_gonder(self):
+        """Ordu seçim ekranında kıtayı seç ve intikale gönder.
+        
+        Dönüş: True=gönderildi, 'DOLU'=asker yok, False=başarısız
+        """
+        # 1. Yeni Kıtalar butonunu bekle (Max 3 sn)
+        self.log("Ordu seçim ekranı bekleniyor...", "EYLEM")
+        start_yeni = time.time()
+        yeni_kitalar = None
+        
+        while time.time() - start_yeni < 3.0:
+            # force=True: Bulunamayan resimler 25sn "yok" listesine girer; bekleme döngüsünde ekrana gerçekten bak
+            yeni_kitalar = self.goz.ekranda_resim_bul("yeni_kitalar_butonu.png", threshold=0.65, force=True)
+            if yeni_kitalar:
+                break
+            time.sleep(0.6)
+
+        # Eğer "Yeni Kıtalar" yoksa ama ordu ekranı zaten açıksa (İntikal et varsa)
+        if not yeni_kitalar:
+            varmis_mi = self.goz.ekranda_resim_bul("intikal_et_butonu_2.png", threshold=0.70, force=True)
+            if varmis_mi:
+                self.log("Yeni Kıtalar butonu yok ama Ordu Ekranı zaten açık! Devam ediliyor...", "BAŞARILI")
+                yeni_kitalar = {"x": 0, "y": 0}
+
+        if not yeni_kitalar:
+            self.log("Ordu seçim ekranı açılamadı.", "UYARI")
+            return False
+
+        if yeni_kitalar["x"] > 0:
+            rastgele_bekle(0.5, 1.2, bilgi_ver=False)
+            self.log(f"Yeni Kıtalar bulundu (%{yeni_kitalar.get('guven', 0)*100:.2f})", "BAŞARILI")
+            self.eller.insansi_tikla(
+                merkez_x=yeni_kitalar["x"], 
+                merkez_y=yeni_kitalar["y"],
+                genislik=yeni_kitalar.get("w", 0),
+                yukseklik=yeni_kitalar.get("h", 0),
+                standart_sapma=25
+            )
+        
+        # Animasyon için bekle
+        rastgele_bekle(1.5, 2.5)
+        
+        # 2. İntikal Et butonunu bekle (Max 4 sn)
+        # Eşik 0.55 → 0.70: Düşük eşikte "Donanım Yükle" gibi diğer sarı butonlarla karışıyordu
+        start_intikal = time.time()
+        intikal = None
+        while time.time() - start_intikal < 4.0:
+            intikal = self.goz.ekranda_resim_bul("intikal_et_butonu_2.png", threshold=0.70, force=True)
+            if intikal: break
+            time.sleep(0.5)
+
+        if not intikal:
+            # Sabit koordinata kör tıklama kaldırıldı: yanlış pencere (Donanım Yükle) açıp "DOLU" sanılmasına yol açıyordu.
+            # Başarısız say; baslat() menüyü kapatır, bir sonraki döngüde tekrar denenir.
+            self.log("İntikal butonu bulunamadı, bu kıta gönderilemedi (kör tıklama yapılmıyor).", "UYARI")
+            return False
+
+        self.log(f"İntikal butonu bulundu (Benzerlik: %{intikal.get('guven', 0)*100:.2f}), tıklanıyor...", "EYLEM")
+        self.eller.insansi_tikla(
+            merkez_x=intikal["x"], 
+            merkez_y=intikal["y"],
+            genislik=intikal.get("w", 0),
+            yukseklik=intikal.get("h", 0),
+            standart_sapma=25,
+            basili_tut_ms=180
+        )
+        rastgele_bekle(1.5, 2.0)
+        
+        # İkinci kez intikal et kontrolü (bazen ilk tıklama kaçar)
+        intikal_tekrar = self.goz.ekranda_resim_bul("intikal_et_butonu_2.png", threshold=0.70, force=True)
+        if intikal_tekrar:
+            self.log("İntikal butonu hala ekranda, tekrar tıklanıyor...", "UYARI")
+            self.eller.insansi_tikla(
+                merkez_x=intikal_tekrar["x"], 
+                merkez_y=intikal_tekrar["y"],
+                genislik=intikal_tekrar.get("w", 0),
+                yukseklik=intikal_tekrar.get("h", 0),
+                standart_sapma=25,
+                basili_tut_ms=180
+            )
+            rastgele_bekle(1.5, 2.0)
+        
+        # Hala aynı ekranda mıyız? (Birim yoksa menü kapanmaz)
+        hala_ekranda_mi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.65, force=True)
+        if not hala_ekranda_mi:
+            hala_ekranda_mi = self.goz.ekranda_resim_bul("intikal_et_butonu_2.png", threshold=0.70, force=True)
+            
+        if hala_ekranda_mi:
+            self.log("Asker kalmadığı için intikal yapılamadı.", "UYARI")
+            return "DOLU"
+
+        self.log(">>> KITA TOPLAMAYA ÇIKTI! <<<", "BAŞARILI")
         return True
 
+    def _carpi_kapat(self):
+        """Açık menüyü çarpı ile kapatır."""
+        carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.65)
+        if carpi:
+            self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
+        else:
+            self.eller.insansi_tikla(merkez_x=1150, merkez_y=65, genislik=30, yukseklik=30)
+        rastgele_bekle(1.0, 1.5)
+
+    def _sehre_don_garanti(self):
+        """Şehre dönüşü garanti eder."""
+        sehir = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.65)
+        if sehir:
+            self.eller.insansi_tikla(sehir["x"], sehir["y"])
+        else:
+            self.eller.insansi_tikla(merkez_x=80, merkez_y=980, genislik=40, yukseklik=40)
+        rastgele_bekle(1.5, 2.0)
+
     def baslat(self, haritadan_devam=False):
+        """Tüm boşta kıtaları art arda toplamaya gönderir. Kıta kalmayınca şehre döner.
+        
+        Akış:
+        1. Haritaya geç (ilk sefer)
+        2. Arama menüsünü aç → Kaynak bul → Topla butonuna bas
+        3. Kıtayı gönder (İntikal Et)
+        4. Ekranı temizle → Tekrar arama menüsünü aç → 2. adıma dön
+        5. Asker kalmayınca çarpıya bas → Şehre dön
+        
+        Dönüş: True=en az 1 kıta gönderildi, False=hiç kaynak bulunamadı, "DOLU"=asker yok
+        """
         self.log(f"--- KITA GÖNDERME PROTOKOLÜ: {self.hedef.upper()} ---", "GÖREV")
 
         # 1. ADIM: Haritaya geçiş
         if not haritadan_devam:
             if not self.goz.sehirde_miyim():
-                self.log("Zaten haritadayız, haritaya geçiş adımı atlanıyor.", "BİLGİ")
+                self.log("Zaten haritadayız.", "BİLGİ")
             else:
                 self.log("Şehirden haritaya geçiliyor...", "EYLEM")
                 map_btn = self.goz.ekranda_resim_bul("map_butonu.png", threshold=0.75)
@@ -80,253 +296,99 @@ class KaynakToplayici:
                     self.eller.insansi_tikla(merkez_x=80, merkez_y=980, genislik=50, yukseklik=50) 
                 rastgele_bekle(2.5, 3.5)
 
-        guncel_seviye = self.max_level
-        max_deneme = (self.max_level - self.min_level) + 1
-        if max_deneme < 1: max_deneme = 1
+        gonderilen_kita = 0
+        max_kita = 5  # Güvenlik: sonsuz döngüye girmemek için
 
-        self.kaynak_buton_isimleri = {
-            "gıda": "search_icon_food.png", "odun": "search_icon_wood.png", 
-            "taş": "search_icon_stone.png", "altın": "search_icon_gold.png"
-        }
-        self.yedek_koordinatlar = {
-            "gıda": (660, 950), "odun": (960, 950), "taş": (1230, 950), "altın": (1530, 950)
-        }
-        hedef_k = self.hedef.lower()
-        hedef_x, hedef_y = self.yedek_koordinatlar.get(hedef_k, self.yedek_koordinatlar["odun"])
+        while gonderilen_kita < max_kita:
+            if self.stop_event and self.stop_event.is_set():
+                break
 
-        for deneme in range(max_deneme):
-            if deneme == 0:
-                self.eller.insansi_tikla(merkez_x=80, merkez_y=820, genislik=50, yukseklik=50)
-                rastgele_bekle(0.7, 1.2)
-                
-                ikon_adi = self.kaynak_buton_isimleri.get(hedef_k)
-                ikon_pos = self.goz.ekranda_resim_bul(ikon_adi, threshold=0.7) if ikon_adi else None
-                
-                if ikon_pos:
-                    self.eller.insansi_tikla(ikon_pos["x"], ikon_pos["y"], genislik=ikon_pos["w"], yukseklik=ikon_pos["h"])
-                    hedef_x, hedef_y = ikon_pos["x"], ikon_pos["y"]
+            # 2. ADIM: Arama menüsünü aç
+            hedef_x, hedef_y = self._arama_menusu_ac()
+
+            # 3. ADIM: Seviye ayarla (ilk sefer)
+            self._seviye_ayarla(hedef_x, hedef_y)
+
+            # 4. ADIM: Kaynak bul ve topla butonuna tıkla
+            guncel_seviye = self.max_level
+            max_deneme = (self.max_level - self.min_level) + 1
+            if max_deneme < 1: max_deneme = 1
+
+            kaynak_bulundu = False
+            for deneme in range(max_deneme):
+                if deneme > 0:
+                    # Seviye düşür
+                    eksi_butonu_x = hedef_x - 180
+                    eksi_butonu_y = 640
+                    self.eller.insansi_tikla(merkez_x=eksi_butonu_x, merkez_y=eksi_butonu_y, genislik=40, yukseklik=40, hizli_mod=True)
+                    rastgele_bekle(0.4, 0.6)
+                    guncel_seviye -= 1
+                    self._seviye_kaydet(guncel_seviye)
+                    if guncel_seviye < self.min_level:
+                        self.log(f"Minimum seviyeye ({self.min_level}) ulaşıldı.", "UYARI")
+                        break
+
+                if self._kaynak_bul_ve_topla_tikla(hedef_x, hedef_y, guncel_seviye):
+                    kaynak_bulundu = True
+                    break
                 else:
-                    self.eller.insansi_tikla(merkez_x=hedef_x, merkez_y=hedef_y, genislik=80, yukseklik=80)
-                
-                rastgele_bekle(0.7, 1.2)
-                # Seviye ayarı: Bellekteki son seviyeye göre +/- bas veya atla
-                if not getattr(self, 'seviye_ayarlandi', False):
-                    kayitli = self._kayitli_seviye_oku()
+                    self.log(f"Seviye {guncel_seviye} kaynak algılanamadı.", "UYARI")
+
+            if not kaynak_bulundu:
+                self.log("Tüm seviyeler denendi, kaynak bulunamadı.", "UYARI")
+                if self.hedef_2:
+                    self.log(f"Alternatif hedefe ({self.hedef_2.upper()}) geçiliyor...", "BİLGİ")
+                    self.hedef = self.hedef_2
+                    self.hedef_2 = None  # Sadece bir kere değiştir
+                    self.seviye_ayarlandi = False # Yeni kaynak için seviye sıfırlansın
                     
-                    if kayitli is not None and kayitli == self.max_level:
-                        # Bellekteki seviye hedefle aynı, +/- basmaya gerek yok
-                        self.log(f"Seviye zaten bellekte {kayitli} (hedef: {self.max_level}), +/- atlanıyor.", "BİLGİ")
-                    else:
-                        # Seviyeyi güvenli şekilde ayarlamak için önce sıfırlıyoruz (Level 1'e çek)
-                        eksi_butonu_x = hedef_x - 180
-                        eksi_butonu_y = 640
-                        eksi_basma_sayisi = random.randint(5, 10)
-                        self.log(f"Seviye sıfırlanıyor ({eksi_basma_sayisi} kez eksi)...", "EYLEM")
-                        for _ in range(eksi_basma_sayisi):
-                            self.eller.insansi_tikla(merkez_x=eksi_butonu_x, merkez_y=eksi_butonu_y, genislik=20, yukseklik=20, hizli_mod=True)
-                            time.sleep(log_normal_suresi(0.35, 0.55))
-                        
-                        # Şimdi hedef max_level'e getir
-                        arti_butonu_x = hedef_x + 180
-                        arti_butonu_y = 640
-                        arti_sayisi = max(0, self.max_level - 1)
-                        self.log(f"Seviye ayarlanıyor: +{arti_sayisi} basılacak (Hedef: {self.max_level})", "EYLEM")
-                        for _ in range(arti_sayisi):
-                            self.eller.insansi_tikla(merkez_x=arti_butonu_x, merkez_y=arti_butonu_y, genislik=30, yukseklik=30, hizli_mod=True)
-                            time.sleep(log_normal_suresi(0.35, 0.55))
-                        
-                        # Seviyeyi belleğe kaydet
-                        self._seviye_kaydet(self.max_level)
-                        self.log(f"Seviye {self.max_level} belleğe kaydedildi.", "BİLGİ")
-                    
-                    self.seviye_ayarlandi = True
+                    # Arama popup'ını kapatıp döngüyü tekrar başlat
+                    bos_x = random.randint(150, 400)
+                    bos_y = random.randint(200, 450)
+                    self.eller.insansi_tikla(merkez_x=bos_x, merkez_y=bos_y, genislik=30, yukseklik=30)
+                    rastgele_bekle(1.0, 1.5)
+                    continue
                 else:
-                    self.log(f"Seviye zaten ayarlı (Hedef: {self.max_level}), +/- geçiliyor.", "BİLGİ")
-
-            ara_butonu_x = hedef_x
-            ara_butonu_y = 740
-            eksi_butonu_x = hedef_x - 180
-            eksi_butonu_y = 640
-
-            if deneme > 0:
-                self.eller.insansi_tikla(merkez_x=eksi_butonu_x, merkez_y=eksi_butonu_y, genislik=40, yukseklik=40, hizli_mod=True)
-                rastgele_bekle(0.4, 0.6)
-                guncel_seviye -= 1
-                # Seviye düşüşünü belleğe kaydet
-                self._seviye_kaydet(guncel_seviye)
-                if guncel_seviye < self.min_level:
-                    self.log(f"Minimum seviyeye ({self.min_level}) ulaşıldı, arama durduruluyor.", "UYARI")
+                    # Alternatif hedef de yoksa bitir
+                    bos_x = random.randint(150, 400)
+                    bos_y = random.randint(200, 450)
+                    self.eller.insansi_tikla(merkez_x=bos_x, merkez_y=bos_y, genislik=30, yukseklik=30)
+                    rastgele_bekle(1.0, 1.5)
                     break
 
-            self.log(f"Seviye {guncel_seviye} {self.hedef} aranıyor...", "EYLEM")
-            self.eller.insansi_tikla(merkez_x=ara_butonu_x, merkez_y=ara_butonu_y, genislik=100, yukseklik=40)
-            rastgele_bekle(2.0, 3.0)
-
-            # Eşik değerini %70 yaparak algılamayı güçlendiriyoruz
-            buton_koordinati = self.goz.ekranda_resim_bul("topla_butonu.png", threshold=0.70)
+            # 5. ADIM: Kıtayı gönder
+            sonuc = self._kita_gonder()
             
-            if buton_koordinati:
-                # KARAR GECİKMESİ: Butonu bulduktan sonra 0.8 - 2.5 sn arası 'okuma' beklemesi
-                rastgele_bekle(0.8, 2.5, bilgi_ver=False)
+            if sonuc is True:
+                gonderilen_kita += 1
+                self.log(f"✅ {gonderilen_kita}. kıta gönderildi! Sıradaki kıta kontrol ediliyor...", "BAŞARILI")
                 
-                guven = buton_koordinati.get("guven", 0)
-                self.log(f"Topla butonu bulundu (Benzerlik: %{guven*100:.2f})! Tıklanıyor...", "BAŞARILI")
+                # İntikal sonrası ekranı temizle — sonraki kıta için hazırla
+                rastgele_bekle(1.5, 2.5)
+                # Boş alana tıkla (popup'ları kapat)
                 self.eller.insansi_tikla(
-                    merkez_x=buton_koordinati["x"], 
-                    merkez_y=buton_koordinati["y"],
-                    genislik=buton_koordinati.get("w", 0),
-                    yukseklik=buton_koordinati.get("h", 0),
-                    standart_sapma=25
+                    merkez_x=random.randint(300, 700), 
+                    merkez_y=random.randint(200, 400), 
+                    genislik=50, yukseklik=50
                 )
-                rastgele_bekle(2.0, 3.0) 
+                rastgele_bekle(0.5, 0.8)
+                # Döngü başına dön → arama menüsünü tekrar aç
+                continue
                 
-                # 1. Yeni Kıtalar butonunu bekle (Max 3 sn)
-                self.log("Ordu seçim ekranı bekleniyor...", "EYLEM")
-                start_yeni = time.time()
-                yeni_kitalar = None
-                max_guven_yeni = 0
-                
-                while time.time() - start_yeni < 3.0:
-                    yeni_kitalar = self.goz.ekranda_resim_bul("yeni_kitalar_butonu.png", threshold=0.65)
-                    if yeni_kitalar:
-                        break
-                    # En yüksek benzerliği takip et (Debug için)
-                    temp_yeni = self.goz.ekranda_resim_bul("yeni_kitalar_butonu.png", threshold=0.10)
-                    if temp_yeni and temp_yeni.get("guven", 0) > max_guven_yeni:
-                        max_guven_yeni = temp_yeni["guven"]
-                    time.sleep(0.6)
-
-                # Eğer "Yeni Kıtalar" yoksa ama ekran zaten ordu seçimindeyse (İntikal et varsa) devam et
-                if not yeni_kitalar:
-                    varmis_mi = self.goz.ekranda_resim_bul("intikal_et_butonu.png", threshold=0.65)
-                    if varmis_mi:
-                        self.log("Yeni Kıtalar butonu yok ama Ordu Ekranı zaten açık! Devam ediliyor...", "BAŞARILI")
-                        yeni_kitalar = {"x": 0, "y": 0} # Geçici obje
-
-                if yeni_kitalar:
-                    if yeni_kitalar["x"] > 0:
-                        # KISA DURAKSAMA: Ordu ekranına odaklanma
-                        rastgele_bekle(0.5, 1.2, bilgi_ver=False)
-                        self.log(f"Yeni Kıtalar bulundu (%{yeni_kitalar.get('guven', 0)*100:.2f})", "BAŞARILI")
-                        self.eller.insansi_tikla(
-                            merkez_x=yeni_kitalar["x"], 
-                            merkez_y=yeni_kitalar["y"],
-                            genislik=yeni_kitalar.get("w", 0),
-                            yukseklik=yeni_kitalar.get("h", 0),
-                            standart_sapma=25
-                        )
-                    rastgele_bekle(1.5, 2.5)
-                    
-                    # 2. İntikal Et butonunu bekle (Max 4 sn)
-                    start_intikal = time.time()
-                    intikal = None
-                    max_guven_intikal = 0
-                    while time.time() - start_intikal < 2.0:
-                        intikal = self.goz.ekranda_resim_bul("intikal_et_butonu.png", threshold=0.65)
-                        if intikal: break
-                        temp_int = self.goz.ekranda_resim_bul("intikal_et_butonu.png", threshold=0.10)
-                        if temp_int and temp_int.get("guven", 0) > max_guven_intikal:
-                            max_guven_intikal = temp_int["guven"]
-                        time.sleep(0.5)
-
-                    if intikal:
-                        self.eller.insansi_tikla(
-                            merkez_x=intikal["x"], 
-                            merkez_y=intikal["y"],
-                            genislik=intikal.get("w", 0),
-                            yukseklik=intikal.get("h", 0),
-                            standart_sapma=25,
-                            basili_tut_ms=180
-                        )
-                        # Tıklama sonrası kontrol için bekle
-                        rastgele_bekle(1.5, 2.0)
-                        
-                        # İkinci kez intikal et kontrolü
-                        intikal_tekrar = self.goz.ekranda_resim_bul("intikal_et_butonu.png", threshold=0.60)
-                        if intikal_tekrar:
-                            self.log("İntikal butonu hala ekranda, tekrar tıklanıyor...", "UYARI")
-                            self.eller.insansi_tikla(
-                                merkez_x=intikal_tekrar["x"], 
-                                merkez_y=intikal_tekrar["y"],
-                                genislik=intikal_tekrar.get("w", 0),
-                                yukseklik=intikal_tekrar.get("h", 0),
-                                standart_sapma=25,
-                                basili_tut_ms=180
-                            )
-                            rastgele_bekle(1.5, 2.0)
-                        
-                        # Hala aynı ekranda mıyız? (Birim yoksa menü kapanmaz, çarpı ekranda kalır)
-                        hala_ekranda_mi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.65)
-                        if not hala_ekranda_mi:
-                            # Yedek olarak intikal et butonunu düşük threshold ile ara
-                            hala_ekranda_mi = self.goz.ekranda_resim_bul("intikal_et_butonu.png", threshold=0.55)
-                            
-                        if hala_ekranda_mi:
-                            self.log("Asker kalmadığı için intikal yapılamadı. Çarpıya basılıp şehre dönülüyor...", "UYARI")
-                            
-                            # 1. Çarpı butonu ile kapatmayı dene
-                            carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.65)
-                            if carpi:
-                                self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
-                            else:
-                                self.eller.insansi_tikla(merkez_x=1150, merkez_y=65, genislik=30, yukseklik=30)
-                            
-                            rastgele_bekle(1.5, 2.0)
-                            # 2. Şehre dön
-                            sehir = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.65)
-                            if sehir:
-                                self.eller.insansi_tikla(sehir["x"], sehir["y"])
-                            else:
-                                self.eller.insansi_tikla(merkez_x=80, merkez_y=980, genislik=40, yukseklik=40)
-                            rastgele_bekle(1.5, 2.0)
-                            return "DOLU"
-
-                        self.log(">>> KITA TOPLAMAYA ÇIKTI! <<<", "BAŞARILI")
-                        return True
-                    else:
-                        self.log("Kıta gönderilemiyor (Boşta kıta yok veya buton bulunamadı), çarpıya basılıp şehre dönülüyor...", "UYARI")
-                        # 1. Çarpı butonu ile kapatmayı dene
-                        carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.65)
-                        if carpi:
-                            self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
-                        else:
-                            self.eller.insansi_tikla(merkez_x=1150, merkez_y=65, genislik=30, yukseklik=30)
-                        
-                        rastgele_bekle(1.5, 2.0)
-                        # 2. Şehre dön
-                        sehir = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.65)
-                        if sehir:
-                            self.eller.insansi_tikla(sehir["x"], sehir["y"])
-                        else:
-                            self.eller.insansi_tikla(merkez_x=80, merkez_y=980, genislik=40, yukseklik=40)
-                        rastgele_bekle(1.5, 2.0)
-                        return "DOLU"
-                else:
-                    self.log("Ordu seçim ekranı tam yüklenemedi veya boşta kıta yok. Çarpıya basılıyor...", "UYARI")
-                    # 1. Çarpı butonu ile kapatmayı dene
-                    carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.65)
-                    if carpi:
-                        self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
-                    else:
-                        self.eller.insansi_tikla(merkez_x=1150, merkez_y=65, genislik=30, yukseklik=30)
-                    
-                    rastgele_bekle(1.5, 2.0)
-                    # 2. Şehre dön
-                    sehir = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.65)
-                    if sehir:
-                        self.eller.insansi_tikla(sehir["x"], sehir["y"])
-                    else:
-                        self.eller.insansi_tikla(merkez_x=80, merkez_y=980, genislik=40, yukseklik=40)
-                    rastgele_bekle(1.5, 2.0)
-                    return "DOLU"
+            elif sonuc == "DOLU":
+                self.log("Boşta asker kalmadı, tüm kıtalar gönderildi.", "BİLGİ")
+                self._carpi_kapat()
+                break
             else:
-                self.log(f"Seviye {guncel_seviye} kaynak henüz algılanamadı.", "UYARI")
-        
-        self.log("Tüm seviyeler denendi, kaynak bulunamadı. Pop-up kapatılıyor.", "UYARI")
-        # Pop-up'ı kapatmak için sol boş alana tıkla
-        bos_x = random.randint(150, 400)
-        bos_y = random.randint(200, 450)
-        self.eller.insansi_tikla(merkez_x=bos_x, merkez_y=bos_y, genislik=30, yukseklik=30)
-        rastgele_bekle(1.0, 1.5)
-        
+                # False — bir şeyler ters gitti
+                self.log("Kıta gönderilemedi, işlem durduruluyor.", "UYARI")
+                self._carpi_kapat()
+                break
+
+        # SON ADIM: Şehre dön
+        self.log(f"Toplam {gonderilen_kita} kıta gönderildi. Şehre dönülüyor...", "BİLGİ")
+        self._sehre_don_garanti()
+
+        if gonderilen_kita > 0:
+            return True
         return False

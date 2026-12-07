@@ -146,7 +146,13 @@ class EkranOkuyucu:
                 # EĞER çoklu cihaz varsa, başlığa göre filtrele (isim değiştirilmediği varsayımıyla)
                 title = ctypes.create_unicode_buffer(256)
                 user32.GetWindowTextW(hwnd, title, 256)
-                if beklenen_baslik in title.value or not title.value: 
+                # Tam eşleşme: "LDPlayer" başlığı "LDPlayer-1" ile, "LDPlayer-1" de "LDPlayer-10" ile karışmasın
+                baslik = title.value
+                eslesiyor = baslik == beklenen_baslik or (
+                    baslik.startswith(beklenen_baslik)
+                    and baslik[len(beklenen_baslik)] not in "-0123456789"
+                )
+                if eslesiyor or not baslik:
                     # LDPlayer genelde tam bu isimleri verir
                     hwnds.append(hwnd)
             return True
@@ -238,12 +244,12 @@ class EkranOkuyucu:
             log_yaz(f"Windows ekran alma hatası: {e}", "HATA", etiket=self.port)
             return None
 
-    def ekranda_resim_bul(self, template_adi, threshold=0.65):
+    def ekranda_resim_bul(self, template_adi, threshold=0.65, force=False):
         """Gelişmiş görsel arama: Soğuma süresi kontrolü ile hile korumasını uyutur."""
         simdi = time.time()
 
-        # Eğer bu resim yakın zamanda arandı ve bulunamadıysa, aramayı pas geç (Hile koruması)
-        if template_adi in self.bulunamayan_resimler:
+        # Eğer force True ise, daha önceki bulunamama geçmişini yoksay ve yeni SS al
+        if not force and template_adi in self.bulunamayan_resimler:
             if simdi - self.bulunamayan_resimler[template_adi] < self.soguma_suresi:
                 return None
 
@@ -251,7 +257,7 @@ class EkranOkuyucu:
         if not os.path.exists(template_yolu):
             return None
 
-        anlik_ekran = self.ekran_goruntusu_al()
+        anlik_ekran = self.ekran_goruntusu_al(force=force)
         if anlik_ekran is None:
             return None
 
@@ -334,7 +340,7 @@ class EkranOkuyucu:
         """
         Kullanıcı isteği: map_butonu_new.png varsa şehirdeyiz, yoksa mapteyiz.
         """
-        if self.ekranda_resim_bul("map_butonu_new.png", threshold=0.70):
+        if self.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True):
             return True
         return False
 

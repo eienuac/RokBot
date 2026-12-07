@@ -19,8 +19,8 @@ class HastaneGorevi:
 
     def fresh_bul(self, template, threshold=0.7):
         """Cooldown cache'i baypas ederek taze screenshot üzerinden arama yapar."""
-        if hasattr(self.goz, '_bulunamayan_cache'):
-            self.goz._bulunamayan_cache.pop(template, None)
+        if hasattr(self.goz, 'bulunamayan_resimler'):
+            self.goz.bulunamayan_resimler.pop(template, None)
         self.goz.ekran_goruntusu_al(force=True)
         return self.goz.ekranda_resim_bul(template, threshold=threshold)
 

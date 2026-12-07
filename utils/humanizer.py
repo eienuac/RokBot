@@ -62,24 +62,19 @@ def rastgele_bekle(min_saniye=0.5, max_saniye=1.5, bilgi_ver=False):
         
     bekleme_suresi = log_normal_suresi(dinamik_min, dinamik_max)
 
-    # 2. %5 ihtimalle (oyuncunun mesaja bakması/uzun dalgınlık) 30-60 saniye bekle
-    if random.random() < 0.05:
+    # 2. Şimdilik dalgınlık tamamen kapatıldı (Kullanıcı İsteği)
+    if False:  # Eskisi: random.random() < 0.05
         ek_bekleme = random.uniform(30.0, 60.0)
         bekleme_suresi += ek_bekleme
         log_yaz(f"Dalgınlık Simülasyonu: Oyuncu başka bir şeye bakıyor, +{ek_bekleme:.1f}sn eklendi.", "GİZLİ")
     else:
         # Daha kısa (2-8 saniyelik) anlık dalgınlık ihtimalleri (gece/gündüz)
-        saat = time.localtime().tm_hour
-        if 0 <= saat < 7:
-            kisa_dalginlik_ihtimali = 0.05
-        elif 22 <= saat <= 23:
-            kisa_dalginlik_ihtimali = 0.03
-        else:
-            kisa_dalginlik_ihtimali = 0.015
+        kisa_dalginlik_ihtimali = 0.00  # Tamamen kapatıldı
 
         if random.random() < kisa_dalginlik_ihtimali:
-            ek_bekleme = random.uniform(2.0, 8.0)
+            ek_bekleme = random.uniform(2.5, 8.0)
             bekleme_suresi += ek_bekleme
+            log_yaz(f"Kısa dalgınlık: +{ek_bekleme:.1f}sn", "GİZLİ")
 
     if bilgi_ver:
         log_yaz(f"Rastgele bekleniyor: {bekleme_suresi:.2f} saniye", "BİLGİ")

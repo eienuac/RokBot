@@ -1,6 +1,30 @@
+import os
 import time
 import random
 from utils.humanizer import rastgele_bekle
+
+# Ek kapatma (X) butonlarının klasörü: Buraya konan her .png otomatik olarak kapatma butonu sayılır.
+# Yeni bir teklif/pencere X'i çıkarsa resmini kesip bu klasöre kaydetmek yeterli.
+KAPATMA_KLASORU = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "vision", "templates", "kapatma")
+
+
+def kapatma_butonlari():
+    """Tüm kapatma butonu şablonları: çarpı, kapat + kapatma/ klasöründeki tüm X resimleri."""
+    liste = ["carpi_butonu.png", "kapat_butonu.png"]
+    if os.path.isdir(KAPATMA_KLASORU):
+        liste += ["kapatma/" + f for f in sorted(os.listdir(KAPATMA_KLASORU)) if f.lower().endswith(".png")]
+    return liste
+
+
+def kapatma_butonu_bul(goz, threshold=0.7):
+    """Ekrandaki ilk kapatma butonunu bulur (yoksa None).
+    force=True: 25sn 'bulunamadı' önbelleği yüzünden açık bir pencere gözden kaçmasın."""
+    for sablon in kapatma_butonlari():
+        sonuc = goz.ekranda_resim_bul(sablon, threshold=threshold, force=True)
+        if sonuc:
+            return sonuc
+    return None
+
 
 def sehre_don_garanti(eller, goz, log_cb):
     """
@@ -11,10 +35,8 @@ def sehre_don_garanti(eller, goz, log_cb):
     
     # 1. Çarpı veya Kapat kontrolü (En fazla 3 kez menüleri kapatmaya çalış)
     for _ in range(3):
-        carpi = goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.7)
-        if not carpi:
-            carpi = goz.ekranda_resim_bul("kapat_butonu.png", threshold=0.7)
-            
+        carpi = kapatma_butonu_bul(goz, threshold=0.7)
+
         if carpi:
             log_cb("Açık menü bulundu, kapatılıyor...", "EYLEM")
             eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])

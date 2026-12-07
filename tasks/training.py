@@ -76,8 +76,11 @@ class EgitimGorevi:
                     break
 
             if not bulunan_koordinat:
-                # Hiçbir tamamlanmış asker bulunamadı, menüyü kapat ve çık
-                self.log("Tamamlanmış asker bulunamadı, menü kapatılıyor.", "BİLGİ")
+                # Hiçbir tamamlanmış asker bulunamadı: önce "Boşta" duran eğitim binalarını eğit
+                self.log("Tamamlanmış asker bulunamadı, boşta duran eğitim binaları kontrol ediliyor...", "BİLGİ")
+                self.bostakileri_egit()
+                if self.stop_kontrol(): break
+                self.log("Menü kapatılıyor.", "BİLGİ")
                 kapat_koord = self.fresh_bul("kapat_butonu.png", threshold=0.7)
                 if kapat_koord:
                     self.eller.insansi_tikla(merkez_x=kapat_koord["x"], merkez_y=kapat_koord["y"],
@@ -160,3 +163,100 @@ class EgitimGorevi:
             rastgele_bekle(1.5, 2.0)
 
         self.log("--- ASKER EĞİTİM PROTOKOLÜ TAMAMLANDI ---")
+
+    def q_menusu_acik_mi(self):
+        """Q menüsünde 'Birim İyileştirme' başlığı görünüyorsa menü açıktır, başlığın konumunu döner."""
+        return self.fresh_bul("birim_iyilestirme_baslik.png", threshold=0.85)
+
+    def bostakileri_egit(self):
+        """
+        Q menüsündeki 'Birim Eğitimi' bölümünde 'Boşta' yazan binaları eğitir.
+        Akış: Boşta satırına tıkla -> kamera binaya gider -> eğit simgesine tıkla -> EĞİT butonuna bas.
+        Not: 'Boşta' yazısı İnşa Kuyruklarında da var, bu yüzden sadece 'Birim İyileştirme' başlığının üstündekiler sayılır.
+        """
+        egit_ikonlari = [
+            "egit_ikon_kisla.png",
+            "egit_ikon_okculuk.png",
+            "egit_ikon_ahir.png",
+            "egit_ikon_kusatma.png",
+        ]
+        denenen_satirlar = []  # Başarısız olan satırları tekrar denememek için (y koordinatı)
+        egitilen = 0
+
+        for _ in range(4):  # En fazla 4 eğitim binası var
+            if self.stop_kontrol(): break
+
+            # Q menüsü açık değilse aç
+            baslik = self.q_menusu_acik_mi()
+            if not baslik:
+                q_koord = self.fresh_bul("q_butonu.png", threshold=0.75)
+                if q_koord:
+                    self.eller.insansi_tikla(merkez_x=q_koord["x"], merkez_y=q_koord["y"],
+                                             genislik=q_koord.get("w", 0), yukseklik=q_koord.get("h", 0))
+                    rastgele_bekle(1.5, 2.0)
+                baslik = self.q_menusu_acik_mi()
+            if not baslik:
+                self.log("Q menüsünde 'Birim İyileştirme' başlığı bulunamadı, boşta kontrolü atlanıyor.", "UYARI")
+                break
+
+            # Sadece Birim Eğitimi bölümündeki (başlığın üstündeki) 'Boşta' satırları
+            bostalar = [
+                b for b in self.goz.ekranda_coklu_bul("egitim_bosta.png", threshold=0.85)
+                if b["y"] < baslik["y"] and all(abs(b["y"] - y) > 20 for y in denenen_satirlar)
+            ]
+            if not bostalar:
+                break
+
+            satir = bostalar[0]
+            denenen_satirlar.append(satir["y"])
+            self.log(f"Boşta eğitim binası bulundu (satır y={satir['y']}), binaya gidiliyor...", "EYLEM")
+            # 'Boşta' yazısının biraz sağ-üstü satırın ortasıdır (birlik adı + durum)
+            self.eller.insansi_tikla(merkez_x=satir["x"] + 80, merkez_y=satir["y"] - 20,
+                                     genislik=200, yukseklik=50)
+            rastgele_bekle(2.0, 2.5)
+            if self.stop_kontrol(): break
+
+            # Binanın altındaki eğit simgesini bul (kışla/okçuluk/ahır/kuşatma)
+            ikon = None
+            for ikon_resmi in egit_ikonlari:
+                ikon = self.fresh_bul(ikon_resmi, threshold=0.8)
+                if ikon:
+                    break
+            if not ikon:
+                self.log("Eğit simgesi bulunamadı, bu bina atlanıyor.", "UYARI")
+                continue
+
+            self.eller.insansi_tikla(merkez_x=ikon["x"], merkez_y=ikon["y"],
+                                     genislik=ikon.get("w", 0), yukseklik=ikon.get("h", 0))
+            rastgele_bekle(2.0, 2.5)
+            if self.stop_kontrol(): break
+
+            # EĞİT butonu (yeni görünüm: altında süre yazıyor), bulunamazsa eski şablon
+            # Dikkat: Yanındaki ANINDA butonu elmas harcar, sadece EĞİT şablonuna basılır.
+            egit_koordinat = self.fresh_bul("egit_butonu_2.png", threshold=0.8)
+            if not egit_koordinat:
+                egit_koordinat = self.fresh_bul("egit_buton.png", threshold=0.7)
+
+            if egit_koordinat:
+                self.log(f"EĞİT butonu bulundu (Güven: {egit_koordinat['guven']:.2f}), tıklanıyor...", "EYLEM")
+                self.eller.insansi_tikla(merkez_x=egit_koordinat["x"], merkez_y=egit_koordinat["y"],
+                                         genislik=egit_koordinat.get("w", 0),
+                                         yukseklik=egit_koordinat.get("h", 0))
+                rastgele_bekle(1.5, 2.0)
+
+            # Eğitim penceresi hala açıksa eğitim başlamamıştır (kaynak yetersiz vb.) -> kapat
+            carpi = self.fresh_bul("carpi_butonu.png", threshold=0.8)
+            if carpi:
+                if egit_koordinat:
+                    self.log("EĞİT'e basıldı ama pencere kapanmadı (kaynak yetersiz olabilir), kapatılıyor.", "UYARI")
+                else:
+                    self.log("EĞİT butonu bulunamadı, pencere kapatılıyor.", "UYARI")
+                self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
+                rastgele_bekle(1.0, 1.5)
+            elif egit_koordinat:
+                egitilen += 1
+                self.log("Boştaki bina için eğitim başlatıldı!", "BAŞARILI")
+
+        if egitilen:
+            self.log(f"Toplam {egitilen} boştaki binada eğitim başlatıldı.", "BAŞARILI")
+        return egitilen

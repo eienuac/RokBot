@@ -464,7 +464,10 @@ class BarbarAvcisi:
                 rastgele_bekle(0.8, 1.2)
 
                 # 3. Gerçekten gönderildi mi?
-                time.sleep(1)
+                if self.stop_event:
+                    self.stop_event.wait(1)
+                else:
+                    time.sleep(1)
                 hala_var = self.fresh_bul("barbar_intikal_et.png", threshold=0.60)
                 if not hala_var:
                     hala_var = self.fresh_bul("intikal_et_butonu.png", threshold=0.60)
