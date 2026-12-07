@@ -394,16 +394,23 @@ class EkranOkuyucu:
         # 2. Görüntüyü 3 katına çıkar (Küçük yazıları okumak için kritik)
         gray = cv2.resize(gray, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
 
-        # 2.b Gürültü temizleme (Karakterlerin etrafındaki kirliliği temizle)
-        gray = cv2.medianBlur(gray, 3)
+        # 3. Threshold (Eşikleme) - Otsu eşiği her bölge için kendisi seçer.
+        # (Adaptif eşik sayılardaki noktaları düşürüyordu: test_ocr/rapor.md)
+        _, gray = cv2.threshold(gray, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
 
-        # 3. Threshold (Eşikleme) - Adaptif yöntem renkli (kırmızı/yeşil) yazıları daha iyi korur
-        gray = cv2.adaptiveThreshold(gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
-                                     cv2.THRESH_BINARY, 11, 2)
+        # 3.b Tesseract koyu yazı / açık zemin ister. Kenarlar koyuysa (koyu zemin, açık yazı) ters çevir.
+        kenar = np.concatenate([gray[0], gray[-1], gray[:, 0], gray[:, -1]])
+        if kenar.mean() < 128:
+            gray = cv2.bitwise_not(gray)
+
+        # 3.c Kenara beyaz boşluk ekle (yazı kenara yapışıkken ilk/son harf kayboluyor)
+        gray = cv2.copyMakeBorder(gray, 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
 
         try:
-            # --psm 11: Sparse text. Liste halindeki yapılar için psm 6'dan daha iyidir.
-            custom_config = r'--oem 3 --psm 11'
+            # --psm 7: Tek satır. Alçak bölgelerde (seviye, sayı) en doğru sonuç.
+            # --psm 11: Sparse text. Çok satırlı büyük bölgeler için.
+            psm = 7 if (y2 - y1) <= 80 else 11
+            custom_config = rf'--oem 3 --psm {psm}'
             return pytesseract.image_to_string(gray, lang=lang, config=custom_config)
         except Exception as e:
             log_yaz(f"Bölgesel OCR hatası: {e}", "HATA", etiket=self.port)

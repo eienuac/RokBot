@@ -1,0 +1,809 @@
+{
+  "_aciklama": "Her bölge: ekran dosyası, [x1, y1, x2, y2] (1920x1080), doğru metin ve tür (sayi / yazi). Doğru metinler ekran görüntüsüne bakılarak elle yazıldı.",
+  "bolgeler": [
+    {
+      "ad": "Güç",
+      "ekran": "sehir.png",
+      "kutu": [
+        178,
+        14,
+        378,
+        58
+      ],
+      "dogru": "21.403.945",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Gıda",
+      "ekran": "sehir.png",
+      "kutu": [
+        1040,
+        14,
+        1135,
+        56
+      ],
+      "dogru": "19.0M",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Odun",
+      "ekran": "sehir.png",
+      "kutu": [
+        1225,
+        14,
+        1320,
+        56
+      ],
+      "dogru": "35.7M",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Taş",
+      "ekran": "sehir.png",
+      "kutu": [
+        1410,
+        14,
+        1505,
+        56
+      ],
+      "dogru": "16.0M",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Altın",
+      "ekran": "sehir.png",
+      "kutu": [
+        1595,
+        14,
+        1690,
+        56
+      ],
+      "dogru": "29.4M",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Elmas",
+      "ekran": "sehir.png",
+      "kutu": [
+        1772,
+        14,
+        1870,
+        58
+      ],
+      "dogru": "29.444",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Kıta sayısı",
+      "ekran": "sehir.png",
+      "kutu": [
+        1808,
+        202,
+        1870,
+        240
+      ],
+      "dogru": "5/5",
+      "tur": "sayi"
+    },
+    {
+      "ad": "VIP",
+      "ekran": "sehir.png",
+      "kutu": [
+        194,
+        80,
+        278,
+        116
+      ],
+      "dogru": "VIP 12",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Saat",
+      "ekran": "sehir.png",
+      "kutu": [
+        148,
+        124,
+        345,
+        160
+      ],
+      "dogru": "UTC 12/07 01:48",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Görev başlığı",
+      "ekran": "sehir.png",
+      "kutu": [
+        18,
+        384,
+        240,
+        422
+      ],
+      "dogru": "Medeniyet Diyarı",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Bölüm başlığı",
+      "ekran": "q_menusu.png",
+      "kutu": [
+        58,
+        228,
+        220,
+        268
+      ],
+      "dogru": "Birim Eğitimi",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Birlik 1 adı",
+      "ekran": "q_menusu.png",
+      "kutu": [
+        112,
+        290,
+        320,
+        328
+      ],
+      "dogru": "Uzun Kılıç Ustası",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Birlik 1 durum",
+      "ekran": "q_menusu.png",
+      "kutu": [
+        112,
+        332,
+        200,
+        368
+      ],
+      "dogru": "Boşta",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Birlik 2 adı",
+      "ekran": "q_menusu.png",
+      "kutu": [
+        112,
+        388,
+        260,
+        426
+      ],
+      "dogru": "Chu-Ko-Nu",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Birlik 3 adı",
+      "ekran": "q_menusu.png",
+      "kutu": [
+        112,
+        486,
+        220,
+        524
+      ],
+      "dogru": "Şövalye",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Birlik 4 adı",
+      "ekran": "q_menusu.png",
+      "kutu": [
+        112,
+        584,
+        210,
+        622
+      ],
+      "dogru": "Balista",
+      "tur": "yazi"
+    },
+    {
+      "ad": "İnşa kuyruğu adı",
+      "ekran": "q_menusu.png",
+      "kutu": [
+        112,
+        822,
+        300,
+        860
+      ],
+      "dogru": "İnşa Kuyruğu 1",
+      "tur": "yazi"
+    },
+    {
+      "ad": "İnşa kuyruğu durum",
+      "ekran": "q_menusu.png",
+      "kutu": [
+        112,
+        864,
+        200,
+        900
+      ],
+      "dogru": "Boşta",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Menü başlığı",
+      "ekran": "gorev_menusu.png",
+      "kutu": [
+        855,
+        102,
+        1065,
+        152
+      ],
+      "dogru": "Görevler",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Görev adı",
+      "ekran": "gorev_menusu.png",
+      "kutu": [
+        478,
+        254,
+        785,
+        298
+      ],
+      "dogru": "Medeniyet Diyarı",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Görev ilerlemesi",
+      "ekran": "gorev_menusu.png",
+      "kutu": [
+        478,
+        294,
+        920,
+        328
+      ],
+      "dogru": "(0/5) Haritadaki 5 Barbar Kıtasını yen",
+      "tur": "yazi"
+    },
+    {
+      "ad": "GİT butonu",
+      "ekran": "gorev_menusu.png",
+      "kutu": [
+        1460,
+        330,
+        1555,
+        380
+      ],
+      "dogru": "GİT",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Ordu birimleri",
+      "ekran": "ordu_ekrani.png",
+      "kutu": [
+        750,
+        744,
+        1025,
+        780
+      ],
+      "dogru": "Birimler: 19.166/178.500",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Yük",
+      "ekran": "ordu_ekrani.png",
+      "kutu": [
+        1268,
+        744,
+        1435,
+        780
+      ],
+      "dogru": "Yük: 477.233",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Toplam güç",
+      "ekran": "ordu_ekrani.png",
+      "kutu": [
+        750,
+        795,
+        1000,
+        832
+      ],
+      "dogru": "Toplam Güç: 77.255",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Ordu başlığı",
+      "ekran": "ordu_ekrani.png",
+      "kutu": [
+        655,
+        40,
+        935,
+        96
+      ],
+      "dogru": "Yeni Kıtalar",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Sefer sayısı",
+      "ekran": "ordu_ekrani.png",
+      "kutu": [
+        1670,
+        108,
+        1750,
+        146
+      ],
+      "dogru": "9/21",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Hazır ordu birimi",
+      "ekran": "ordu_ekrani.png",
+      "kutu": [
+        1750,
+        275,
+        1865,
+        308
+      ],
+      "dogru": "168.000",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Eğitim başlığı",
+      "ekran": "piyade_egitimi.png",
+      "kutu": [
+        775,
+        98,
+        1145,
+        156
+      ],
+      "dogru": "PİYADE EĞİTİMİ",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Birlik adı",
+      "ekran": "piyade_egitimi.png",
+      "kutu": [
+        915,
+        400,
+        1220,
+        446
+      ],
+      "dogru": "Uzun Kılıç Ustası",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Mevcut asker",
+      "ekran": "piyade_egitimi.png",
+      "kutu": [
+        1340,
+        348,
+        1460,
+        382
+      ],
+      "dogru": "361.289",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Eğitilecek miktar",
+      "ekran": "piyade_egitimi.png",
+      "kutu": [
+        1485,
+        612,
+        1595,
+        658
+      ],
+      "dogru": "1.600",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Gıda maliyeti",
+      "ekran": "piyade_egitimi.png",
+      "kutu": [
+        968,
+        704,
+        1075,
+        746
+      ],
+      "dogru": "480.0K",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Eğitim süresi",
+      "ekran": "piyade_egitimi.png",
+      "kutu": [
+        1408,
+        888,
+        1572,
+        926
+      ],
+      "dogru": "1 g 02:20:15",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Anında elmas",
+      "ekran": "piyade_egitimi.png",
+      "kutu": [
+        1000,
+        888,
+        1100,
+        926
+      ],
+      "dogru": "1.798",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Eğitim başlığı 2",
+      "ekran": "kusatma_egitimi.png",
+      "kutu": [
+        680,
+        98,
+        1240,
+        156
+      ],
+      "dogru": "KUŞATMA BİRİMİ EĞİTİMİ",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Birlik adı 2",
+      "ekran": "kusatma_egitimi.png",
+      "kutu": [
+        915,
+        400,
+        1050,
+        446
+      ],
+      "dogru": "Balista",
+      "tur": "yazi"
+    },
+    {
+      "ad": "T1 asker sayısı",
+      "ekran": "kusatma_egitimi.png",
+      "kutu": [
+        885,
+        348,
+        1005,
+        382
+      ],
+      "dogru": "207.438",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Taş maliyeti",
+      "ekran": "kusatma_egitimi.png",
+      "kutu": [
+        1322,
+        704,
+        1420,
+        746
+      ],
+      "dogru": "240.0K",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Altın maliyeti",
+      "ekran": "kusatma_egitimi.png",
+      "kutu": [
+        1508,
+        704,
+        1590,
+        746
+      ],
+      "dogru": "32.0K",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Arama seviyesi",
+      "ekran": "arama_paneli.png",
+      "kutu": [
+        700,
+        568,
+        1220,
+        610
+      ],
+      "dogru": "Seviye: 2",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Bina adı (Han)",
+      "ekran": "bina_secili.png",
+      "kutu": [
+        1535,
+        335,
+        1612,
+        368
+      ],
+      "dogru": "Han",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Bina seviyesi (Han)",
+      "ekran": "bina_secili.png",
+      "kutu": [
+        1518,
+        375,
+        1625,
+        405
+      ],
+      "dogru": "Seviye 25",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Bina adı (Akademi)",
+      "ekran": "akademi_secili.png",
+      "kutu": [
+        900,
+        365,
+        1025,
+        398
+      ],
+      "dogru": "Akademi",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Bina seviyesi (Akademi)",
+      "ekran": "akademi_secili.png",
+      "kutu": [
+        908,
+        405,
+        1017,
+        437
+      ],
+      "dogru": "Seviye 24",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Bina adı (Kule)",
+      "ekran": "kule_secili.png",
+      "kutu": [
+        862,
+        308,
+        1065,
+        342
+      ],
+      "dogru": "Gözetleme Kulesi",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Bina seviyesi (Kule)",
+      "ekran": "kule_secili.png",
+      "kutu": [
+        908,
+        348,
+        1017,
+        380
+      ],
+      "dogru": "Seviye 22",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Yükseltme başlığı",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        430,
+        100,
+        1480,
+        155
+      ],
+      "dogru": "Gözetleme Kulesi Unsurunu 23. Seviyeye Yükselt",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Seviye geçişi",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        955,
+        250,
+        1230,
+        292
+      ],
+      "dogru": "Seviye 22 23",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Saldırı değeri",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1372,
+        335,
+        1605,
+        375
+      ],
+      "dogru": "144.000 + 8.000",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Sağlık değeri",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1388,
+        395,
+        1605,
+        435
+      ],
+      "dogru": "36.000 + 2.000",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Güç değeri",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1355,
+        453,
+        1605,
+        495
+      ],
+      "dogru": "151.716 + 60.673",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Gıda maliyeti (bina)",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1026,
+        625,
+        1100,
+        665
+      ],
+      "dogru": "9.1M",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Odun maliyeti",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1195,
+        625,
+        1270,
+        665
+      ],
+      "dogru": "9.1M",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Taş maliyeti (bina)",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1362,
+        625,
+        1437,
+        665
+      ],
+      "dogru": "2.0M",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Eşya maliyeti (kırmızı)",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1535,
+        625,
+        1618,
+        665
+      ],
+      "dogru": "x2.5K",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Yükselt yazısı",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1405,
+        780,
+        1560,
+        822
+      ],
+      "dogru": "Yükselt",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Yükseltme süresi",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1410,
+        818,
+        1605,
+        862
+      ],
+      "dogru": "3 g 2 sa 14 dk",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Anında yazısı",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1022,
+        782,
+        1162,
+        822
+      ],
+      "dogru": "Anında",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Anında elmas (bina)",
+      "ekran": "yukseltme_sure.png",
+      "kutu": [
+        1078,
+        820,
+        1162,
+        862
+      ],
+      "dogru": "5.3K",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Yükseltme başlığı 2",
+      "ekran": "yukseltme_gereksinim.png",
+      "kutu": [
+        505,
+        100,
+        1405,
+        155
+      ],
+      "dogru": "Akademi Unsurunu 25. Seviyeye Yükselt",
+      "tur": "yazi"
+    },
+    {
+      "ad": "Seviye geçişi 2",
+      "ekran": "yukseltme_gereksinim.png",
+      "kutu": [
+        955,
+        250,
+        1230,
+        292
+      ],
+      "dogru": "Seviye 24 25",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Araştırma bonusu",
+      "ekran": "yukseltme_gereksinim.png",
+      "kutu": [
+        1455,
+        333,
+        1605,
+        372
+      ],
+      "dogru": "%18 + %7",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Güç değeri 2",
+      "ekran": "yukseltme_gereksinim.png",
+      "kutu": [
+        1338,
+        392,
+        1605,
+        432
+      ],
+      "dogru": "481.806 + 301.643",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Gıda maliyeti (kırmızı)",
+      "ekran": "yukseltme_gereksinim.png",
+      "kutu": [
+        1026,
+        625,
+        1112,
+        665
+      ],
+      "dogru": "26.8M",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Gereksinim seviyesi",
+      "ekran": "yukseltme_gereksinim.png",
+      "kutu": [
+        1228,
+        895,
+        1355,
+        922
+      ],
+      "dogru": "Seviye 25",
+      "tur": "sayi"
+    },
+    {
+      "ad": "Gereksinim binası",
+      "ekran": "yukseltme_gereksinim.png",
+      "kutu": [
+        1185,
+        920,
+        1400,
+        948
+      ],
+      "dogru": "Gözetleme Kulesi",
+      "tur": "yazi"
+    }
+  ]
+}
