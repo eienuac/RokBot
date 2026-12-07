@@ -2,6 +2,7 @@ import time
 import os
 import json
 import random
+import re
 from utils.logger import log_yaz
 from utils.humanizer import rastgele_bekle, log_normal_suresi
 from vision.screen_reader import EkranOkuyucu
@@ -92,40 +93,73 @@ class KaynakToplayici:
         rastgele_bekle(0.7, 1.2)
         return hedef_x, hedef_y
 
-    def _seviye_ayarla(self, hedef_x, hedef_y):
-        """Kaynak arama seviyesini ayarla (+/- butonları ile)."""
-        if getattr(self, 'seviye_ayarlandi', False):
-            self.log(f"Seviye zaten ayarlı (Hedef: {self.max_level}), +/- geçiliyor.", "BİLGİ")
-            return
+    def _seviye_butonlari(self, hedef_x):
+        """Arama panelindeki - ve + butonlarının merkezlerini bulur.
+        Şablon bulunamazsa kaynak ikonuna göre tahmini koordinat döner (canlı ölçüm: ikon x -211 / +210, y 630)."""
+        eksi = self.goz.ekranda_resim_bul("rss_eksi_butonu.png", threshold=0.85, force=True)
+        arti = self.goz.ekranda_resim_bul("rss_arti_butonu.png", threshold=0.85, force=True)
+        if eksi and arti:
+            return (eksi["x"], eksi["y"]), (arti["x"], arti["y"])
+        self.log("+/- butonları görselle bulunamadı, tahmini koordinat kullanılıyor.", "UYARI")
+        return (hedef_x - 211, 630), (hedef_x + 210, 630)
 
-        kayitli = self._kayitli_seviye_oku()
-        
-        if kayitli is not None and kayitli == self.max_level:
-            self.log(f"Seviye zaten bellekte {kayitli} (hedef: {self.max_level}), +/- atlanıyor.", "BİLGİ")
+    def _panel_seviyesi_oku(self):
+        """Paneldeki 'Seviye: N' yazısını OCR ile okur. Yazı kaydırıcıyla birlikte kaydığı için
+        - ve + butonları arasındaki satırın tamamı taranır. Okunamazsa None döner."""
+        eksi, arti = self.eksi_koord, self.arti_koord
+        for deneme in range(2):  # OCR bazen boş döner (animasyon vb.), bir kez daha dene
+            if deneme > 0:
+                time.sleep(0.6)
+            self.goz.ekran_goruntusu_al(force=True)  # OCR eski (önbellekteki) ekranı okumasın
+            metin = self.goz.bolgesel_yazi_oku(eksi[0] - 30, eksi[1] - 62, arti[0] + 30, eksi[1] - 20, lang='tur') or ""
+            # Önce "Seviye: N" kalıbı, yoksa satırdaki ilk sayı
+            bulunan = re.search(r'[Ss]e\w*\W{0,3}(\d+)', metin) or re.search(r'(\d+)', metin)
+            if bulunan:
+                seviye = int(bulunan.group(1))
+                if 1 <= seviye <= 10:
+                    return seviye
+        return None
+
+    def _butona_bas(self, koord, sayi):
+        for _ in range(sayi):
+            self.eller.insansi_tikla(merkez_x=koord[0], merkez_y=koord[1], genislik=30, yukseklik=30, hizli_mod=True)
+            time.sleep(log_normal_suresi(0.35, 0.55))
+
+    def _seviye_ayarla(self, hedef_x, hedef_y, hedef_seviye=None):
+        """Kaynak arama seviyesini ayarla: Paneldeki seviyeyi okur, gerektiği kadar +/- basar ve sonucu doğrular.
+        Her kıtada çağrılır; seviye zaten doğruysa hiç tıklamaz. Dosyadaki kayda güvenilmez
+        (panel elle, karakter değişimiyle veya seviye düşürmeyle farklı olabilir)."""
+        hedef = hedef_seviye if hedef_seviye is not None else self.max_level
+        self.eksi_koord, self.arti_koord = self._seviye_butonlari(hedef_x)
+
+        for deneme in range(3):
+            mevcut = self._panel_seviyesi_oku()
+            if mevcut is None:
+                if deneme == 0:
+                    # Yazı okunamadı: eski yöntem — en alta in (en az 9 eksi, seviye en fazla 8), sonra hedefe çık
+                    self.log("Panel seviyesi okunamadı, seviye sıfırlanıp hedefe çıkılıyor...", "UYARI")
+                    self._butona_bas(self.eksi_koord, random.randint(9, 12))
+                    self._butona_bas(self.arti_koord, max(0, hedef - 1))
+                    continue
+                self.log("Panel seviyesi doğrulanamadı, mevcut haliyle devam ediliyor.", "UYARI")
+                break
+
+            if mevcut == hedef:
+                if deneme == 0:
+                    self.log(f"Panel zaten Seviye {hedef}, +/- gerekmiyor.", "BİLGİ")
+                else:
+                    self.log(f"Seviye {hedef} ayarlandı ve doğrulandı.", "BAŞARILI")
+                break
+
+            fark = hedef - mevcut
+            self.log(f"Panel Seviye {mevcut}, hedef {hedef}: {'+' if fark > 0 else '-'}{abs(fark)} basılıyor...", "EYLEM")
+            self._butona_bas(self.arti_koord if fark > 0 else self.eksi_koord, abs(fark))
+            time.sleep(0.4)  # Panel güncellensin
         else:
-            # Seviyeyi güvenli şekilde ayarlamak için önce sıfırlıyoruz (Level 1'e çek)
-            eksi_butonu_x = hedef_x - 180
-            eksi_butonu_y = 640
-            eksi_basma_sayisi = random.randint(5, 10)
-            self.log(f"Seviye sıfırlanıyor ({eksi_basma_sayisi} kez eksi)...", "EYLEM")
-            for _ in range(eksi_basma_sayisi):
-                self.eller.insansi_tikla(merkez_x=eksi_butonu_x, merkez_y=eksi_butonu_y, genislik=20, yukseklik=20, hizli_mod=True)
-                time.sleep(log_normal_suresi(0.35, 0.55))
-            
-            # Şimdi hedef max_level'e getir
-            arti_butonu_x = hedef_x + 180
-            arti_butonu_y = 640
-            arti_sayisi = max(0, self.max_level - 1)
-            self.log(f"Seviye ayarlanıyor: +{arti_sayisi} basılacak (Hedef: {self.max_level})", "EYLEM")
-            for _ in range(arti_sayisi):
-                self.eller.insansi_tikla(merkez_x=arti_butonu_x, merkez_y=arti_butonu_y, genislik=30, yukseklik=30, hizli_mod=True)
-                time.sleep(log_normal_suresi(0.35, 0.55))
-            
-            # Seviyeyi belleğe kaydet
-            self._seviye_kaydet(self.max_level)
-            self.log(f"Seviye {self.max_level} belleğe kaydedildi.", "BİLGİ")
-        
-        self.seviye_ayarlandi = True
+            self.log(f"3 denemede Seviye {hedef} doğrulanamadı!", "UYARI")
+
+        self.panel_seviye = hedef
+        self._seviye_kaydet(hedef)
 
     def _kaynak_bul_ve_topla_tikla(self, hedef_x, hedef_y, guncel_seviye):
         """Ara butonuna bas, kaynak bul, topla butonuna tıkla. True/False döner."""
@@ -139,7 +173,8 @@ class KaynakToplayici:
         rastgele_bekle(2.0, 2.6)
 
         # Şimdi topla butonunu ara
-        buton_koordinati = self.goz.ekranda_resim_bul("topla_butonu.png", threshold=0.70)
+        # force=True: Önceki aramada bulunamadıysa 25sn "yok" sayılmasın ve Ara öncesi eski ekran kullanılmasın
+        buton_koordinati = self.goz.ekranda_resim_bul("topla_butonu.png", threshold=0.70, force=True)
         
         if buton_koordinati:
             rastgele_bekle(0.8, 2.5, bilgi_ver=False)
@@ -306,7 +341,7 @@ class KaynakToplayici:
             # 2. ADIM: Arama menüsünü aç
             hedef_x, hedef_y = self._arama_menusu_ac()
 
-            # 3. ADIM: Seviye ayarla (ilk sefer)
+            # 3. ADIM: Seviyeyi oku ve max_level'e ayarla (her kıtada; zaten doğruysa tıklamaz)
             self._seviye_ayarla(hedef_x, hedef_y)
 
             # 4. ADIM: Kaynak bul ve topla butonuna tıkla
@@ -318,11 +353,10 @@ class KaynakToplayici:
             for deneme in range(max_deneme):
                 if deneme > 0:
                     # Seviye düşür
-                    eksi_butonu_x = hedef_x - 180
-                    eksi_butonu_y = 640
-                    self.eller.insansi_tikla(merkez_x=eksi_butonu_x, merkez_y=eksi_butonu_y, genislik=40, yukseklik=40, hizli_mod=True)
+                    self.eller.insansi_tikla(merkez_x=self.eksi_koord[0], merkez_y=self.eksi_koord[1], genislik=30, yukseklik=30, hizli_mod=True)
                     rastgele_bekle(0.4, 0.6)
                     guncel_seviye -= 1
+                    self.panel_seviye = guncel_seviye  # Panel artık bu seviyede, sonraki kıtada _seviye_ayarla geri yükseltir
                     self._seviye_kaydet(guncel_seviye)
                     if guncel_seviye < self.min_level:
                         self.log(f"Minimum seviyeye ({self.min_level}) ulaşıldı.", "UYARI")
