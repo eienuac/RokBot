@@ -1,0 +1,74 @@
+"""
+Botu GUI olmadan çalıştırır (gözetimli test için).
+
+Kullanım:  venv\\Scripts\\python.exe -u gozetim\\bot_calistir.py [port]
+- Loglar stdout'a yazılır (gozetim\\bot.log'a yönlendirilir, bekçi oradan okur).
+- gozetim\\DUR dosyası oluşturulursa bot güvenli şekilde durur.
+- GUI'deki bot aynı hesapta çalışırken bunu başlatmayın (tıklamalar karışır).
+"""
+import os
+import sys
+import json
+import time
+import threading
+import traceback
+
+KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, KOK)
+os.chdir(KOK)
+sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
+sys.stderr.reconfigure(encoding="utf-8", line_buffering=True)
+
+from core.bot_engine import BotMotoru  # noqa: E402
+from utils.logger import log_yaz  # noqa: E402
+
+GOZETIM = os.path.join(KOK, "gozetim")
+DUR_DOSYASI = os.path.join(GOZETIM, "DUR")
+PID_DOSYASI = os.path.join(GOZETIM, "bot.pid")
+
+
+def hesap_bul(port):
+    with open("settings.json", encoding="utf-8") as f:
+        for hesap in json.load(f).get("accounts", []):
+            if str(hesap.get("port")) == str(port):
+                return hesap
+    return None
+
+
+def dur_izle(stop_event):
+    while not stop_event.is_set():
+        if os.path.exists(DUR_DOSYASI):
+            log_yaz("DUR dosyası görüldü, bot durduruluyor...", "SİSTEM", etiket="Gözetim")
+            stop_event.set()
+            return
+        time.sleep(3)
+
+
+def main():
+    port = sys.argv[1] if len(sys.argv) > 1 else "5555"
+    hesap = hesap_bul(port)
+    if not hesap:
+        print(f"[Gözetim] settings.json içinde port {port} hesabı yok.")
+        sys.exit(2)
+    if os.path.exists(DUR_DOSYASI):
+        os.remove(DUR_DOSYASI)
+    with open(PID_DOSYASI, "w") as f:
+        f.write(str(os.getpid()))
+
+    stop_event = threading.Event()
+    threading.Thread(target=dur_izle, args=(stop_event,), daemon=True).start()
+    log_yaz(f"Gözetimli çalıştırma başladı (port {port}, pid {os.getpid()}).", "SİSTEM", etiket="Gözetim")
+    try:
+        BotMotoru(hesap).calistir(stop_event=stop_event)
+    except Exception:
+        log_yaz("Bot beklenmeyen bir hatayla çöktü:", "HATA", etiket="Gözetim")
+        traceback.print_exc()
+        sys.exit(1)
+    finally:
+        if os.path.exists(PID_DOSYASI):
+            os.remove(PID_DOSYASI)
+    log_yaz("BOT_BITTI", "SİSTEM", etiket="Gözetim")
+
+
+if __name__ == "__main__":
+    main()

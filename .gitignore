@@ -1,1 +1,8 @@
 telegram_ayar.json
+
+# Gozetimli calistirma ciktilari
+gozetim/bot.log
+gozetim/bot.pid
+gozetim/sorun.txt
+gozetim/DUR
+gozetim/sorun_ekran.png
