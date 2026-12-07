@@ -6,6 +6,7 @@ from utils.logger import log_yaz
 from utils.humanizer import rastgele_bekle, insansi_bekle
 from vision.screen_reader import EkranOkuyucu
 from core.adb_client import EmulatorBaglantisi
+from utils.navigation import sehre_don_garanti
 
 class KarakterGorevi:
     def __init__(self, port, stop_event=None, goz=None, eller=None):
@@ -141,7 +142,7 @@ class KarakterGorevi:
         if self.stop_kontrol(): return False
 
         self.log("Karakter listesi açılıyor...", "EYLEM")
-        k_btn = self.goz.ekranda_resim_bul("karakter_karakterler.png", threshold=0.8)
+        k_btn = self.goz.ekranda_resim_bul("karakter_karakterler.png", threshold=0.8, force=True)
         if k_btn:
             self.eller.insansi_tikla(merkez_x=k_btn["x"], merkez_y=k_btn["y"])
         else:
@@ -152,6 +153,21 @@ class KarakterGorevi:
         rastgele_bekle(3.0, 4.0)
         if self.stop_kontrol(): return False
 
+        # Liste başlığı daraltılmışsa (oyun son durumu hatırlıyor) aç
+        kapali = self.goz.ekranda_resim_bul("karakter_liste_kapali.png", threshold=0.85, force=True)
+        if kapali:
+            self.log("Karakter listesi kapalı, açılıyor...", "EYLEM")
+            self.eller.insansi_tikla(merkez_x=kapali["x"] - 660, merkez_y=kapali["y"], genislik=200, yukseklik=20)
+            rastgele_bekle(1.5, 2.0)
+
+        # Aktif karakteri listedeki yeşil tikten bul (sol üst profil resmi listedeki avatardan küçük, şablonla eşleşmiyor)
+        listedeki_aktif = self.listedeki_aktif_karakter(karakterler)
+        if listedeki_aktif and listedeki_aktif != aktif_karakter:
+            self.log(f"Listede aktif karakter: {listedeki_aktif} (kayıtta {aktif_karakter} yazıyordu)", "BİLGİ")
+            aktif_karakter = listedeki_aktif
+            son_index = [os.path.splitext(k)[0] for k in karakterler].index(listedeki_aktif)
+            self.state_kaydet(son_index, listedeki_aktif)
+
         for deneme in range(len(karakterler)):
             sıradaki_index = (son_index + 1 + deneme) % len(karakterler)
             hedef_karakter_adi = os.path.splitext(karakterler[sıradaki_index])[0]
@@ -160,14 +176,17 @@ class KarakterGorevi:
             # (Bu sadece tüm karakterlere geçiş başarısız olursa son denemede olur)
             if aktif_karakter == hedef_karakter_adi:
                 self.log(f"Sıradaki karakter ({hedef_karakter_adi}) zaten şu anki aktif karakter, döngü sonlanıyor.", "BİLGİ")
-                self.bosa_tikla()
-                return True
+                # Menüler açık kalmasın (boşa tıklama başlık çubuğuna denk gelip pencereyi kapatmıyordu)
+                self.menuleri_kapat()
+                # Tek karakter varsa yapılacak bir şey yok; birden fazlaysa diğerlerine geçilemedi demektir
+                return len(karakterler) == 1
 
             self.log(f"Sıradaki karakter aranıyor: {hedef_karakter_adi}", "BİLGİ")
         
             # 3. Karakteri bul ve tıkla
             hedef_template = f"karakterler/{karakterler[sıradaki_index]}"
-            bulunan = self.goz.ekranda_resim_bul(hedef_template, threshold=0.7)
+            # force=True: Açılıştaki profil resmi kontrolünde bulunamayan şablon 25 sn "yok" listesinde kalıp burada aranmıyordu
+            bulunan = self.goz.ekranda_resim_bul(hedef_template, threshold=0.7, force=True)
             if bulunan:
                 self.log(f"Karakter PP bulundu: {hedef_karakter_adi}, tıklanıyor...", "BAŞARILI")
                 self.eller.insansi_tikla(merkez_x=bulunan["x"], merkez_y=bulunan["y"])
@@ -175,7 +194,8 @@ class KarakterGorevi:
                 if self.stop_kontrol(): return False
 
                 # 4. EVET onayı
-                evet_butonu = self.goz.ekranda_resim_bul("karakter_evet_butonu.png", threshold=0.8)
+                # force=True: Önbellekteki ekran onay penceresi açılmadan önce alınmış olabiliyor (canlı testte EVET ekrandayken "çıkmadı" dedi)
+                evet_butonu = self.goz.ekranda_resim_bul("karakter_evet_butonu.png", threshold=0.8, force=True)
                 if evet_butonu:
                     self.log("Karakter girişi onaylanıyor (EVET)...", "EYLEM")
                     self.eller.insansi_tikla(merkez_x=evet_butonu["x"], merkez_y=evet_butonu["y"])
@@ -200,6 +220,14 @@ class KarakterGorevi:
                             self.log("Şehir başarıyla yüklendi! Döngüye devam ediliyor.", "BAŞARILI")
                             return True
                         
+                        # Girişte "Danışman: Evine hoş geldin vali" penceresi harita butonunu kapatıyor, şehir tanınmıyordu
+                        devam = self.goz.ekranda_resim_bul("danisman_devam_ok.png", threshold=0.9, force=True)
+                        if devam:
+                            self.log("Danışman penceresi açık, geçiliyor...", "EYLEM")
+                            self.eller.insansi_tikla(merkez_x=devam["x"], merkez_y=devam["y"], genislik=20, yukseklik=20)
+                            rastgele_bekle(1.0, 1.5)
+                            continue
+
                         self.log("Hala yükleniyor veya giriş ekranında... (2 sn bekleniyor)", "EYLEM")
                         if self.stop_event:
                             self.stop_event.wait(2)
@@ -210,14 +238,45 @@ class KarakterGorevi:
                     return False
                 else:
                     self.log("EVET butonu çıkmadı! Muhtemelen şu an bu karakterdeyiz. Sıradakine geçiliyor...", "UYARI")
+                    self.onay_penceresini_kapat()  # Pencere yine de açıldıysa sıradaki karakter tıklanabilsin
                     # Mevcut karaktere tıkladığı için EVET çıkmadı, döngü sıradakine geçecek.
             else:
                 self.log(f"Ekranda hedef karakter PP'si bulunamadı: {karakterler[sıradaki_index]}", "UYARI")
                 # Döngü sıradakine geçecek
 
         self.log("Tüm karakterler denendi ama hiçbirine geçiş yapılamadı!", "HATA")
-        self.bosa_tikla()
+        self.menuleri_kapat()
         return False
+
+    def listedeki_aktif_karakter(self, karakterler):
+        """Karakter listesinde yeşil tikin yanındaki avatarı bulur (tik avatarın sol altında). Bulamazsa None."""
+        tik = self.goz.ekranda_resim_bul("karakter_aktif_tik.png", threshold=0.85, force=True)
+        if not tik:
+            return None
+        en_yakin, en_kisa = None, 200
+        for k_file in karakterler:
+            avatar = self.goz.ekranda_resim_bul(f"karakterler/{k_file}", threshold=0.8, force=True)
+            if avatar:
+                mesafe = ((avatar["x"] - tik["x"]) ** 2 + (avatar["y"] - tik["y"]) ** 2) ** 0.5
+                if mesafe < en_kisa:
+                    en_yakin, en_kisa = os.path.splitext(k_file)[0], mesafe
+        return en_yakin
+
+    def onay_penceresini_kapat(self):
+        """'Karakter Girişi' onay penceresinin çarpısı yok; açıksa HAYIR'a basar.
+        (Açık kalırsa arkadaki pencerelerin çarpılarına yapılan tıklamalar boşa gider, oyun kilitli kalır.)"""
+        hayir = self.goz.ekranda_resim_bul("karakter_hayir_butonu.png", threshold=0.85, force=True)
+        if hayir:
+            self.log("Karakter girişi onay penceresi açık, HAYIR'a basılıyor...", "EYLEM")
+            self.eller.insansi_tikla(merkez_x=hayir["x"], merkez_y=hayir["y"], genislik=hayir["w"], yukseklik=hayir["h"])
+            rastgele_bekle(1.0, 1.5)
+            return True
+        return False
+
+    def menuleri_kapat(self):
+        """Karakterler / Ayarlar / Profil pencerelerini çarpılarından kapatıp şehre döner."""
+        self.onay_penceresini_kapat()
+        return sehre_don_garanti(self.eller, self.goz, self.log)
 
     def bosa_tikla(self):
         import random
