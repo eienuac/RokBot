@@ -365,15 +365,17 @@ class KaynakToplayici:
             kaynak_bulundu = False
             for deneme in range(max_deneme):
                 if deneme > 0:
-                    # Seviye düşür
-                    self.eller.insansi_tikla(merkez_x=self.eksi_koord[0], merkez_y=self.eksi_koord[1], genislik=30, yukseklik=30, hizli_mod=True)
-                    rastgele_bekle(0.4, 0.6)
+                    # Seviye düşür: kör eksi tıklaması yerine paneli okuyup bir alt seviyeye ayarla
                     guncel_seviye -= 1
-                    self.panel_seviye = guncel_seviye  # Panel artık bu seviyede, sonraki kıtada _seviye_ayarla geri yükseltir
-                    self._seviye_kaydet(guncel_seviye)
                     if guncel_seviye < self.min_level:
                         self.log(f"Minimum seviyeye ({self.min_level}) ulaşıldı.", "UYARI")
                         break
+                    # Ara'dan sonra panel kapandıysa (kamera kaydı ama Topla görülmedi) yeniden aç
+                    if not self.goz.ekranda_resim_bul("rss_eksi_butonu.png", threshold=0.85, force=True):
+                        self.log("Arama paneli kapanmış, yeniden açılıyor...", "UYARI")
+                        hedef_x, hedef_y = self._arama_menusu_ac()
+                    # Panel artık bu seviyede, sonraki kıtada _seviye_ayarla geri yükseltir
+                    self._seviye_ayarla(hedef_x, hedef_y, hedef_seviye=guncel_seviye)
 
                 if self._kaynak_bul_ve_topla_tikla(hedef_x, hedef_y, guncel_seviye):
                     kaynak_bulundu = True
