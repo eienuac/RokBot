@@ -176,7 +176,45 @@ class EkranOkuyucu:
             return render_hwnds[0]
         return None
 
+    # Donmuş görüntü koruması: bilgisayar kilitliyken / ekran kapalıyken Windows LDPlayer penceresini
+    # çizmez ve PrintWindow hep son çizilen kareyi döndürür. Bot o eski kareye göre dokunursa yanlış yerlere
+    # basar (bir kez yükseltme ve eşya kullanma pencereleri açıldı). Canlı oyunda sayaçlar/animasyonlar
+    # yüzünden kare 60 sn birebir aynı kalamaz: kalırsa görüntü canlanana kadar beklenir, hiçbir şeye basılmaz.
+    DONMA_ESIGI_SN = 60
+
+    def _kare_imzasi(self, img):
+        return cv2.resize(img, (48, 27), interpolation=cv2.INTER_AREA).tobytes()
+
     def ekran_goruntusu_al(self, force=False):
+        onceki = self.son_ekran_goruntusu
+        img = self._ekran_goruntusu_al_ham(force=force)
+        if img is None or img is onceki:
+            return img  # önbellekten döndü ya da alınamadı
+        simdi = time.time()
+        imza = self._kare_imzasi(img)
+        if imza != getattr(self, "_kare_imza", None):
+            self._kare_imza, self._kare_imza_zamani = imza, simdi
+            return img
+        if simdi - self._kare_imza_zamani < self.DONMA_ESIGI_SN:
+            return img
+
+        log_yaz("Ekran görüntüsü donmuş (bilgisayar kilitli ya da ekran kapalı olabilir). "
+                "Görüntü canlanana kadar hiçbir şeye basılmadan bekleniyor...", "HATA", etiket=self.port)
+        son_log = simdi
+        while True:
+            time.sleep(15)
+            if os.path.exists(os.path.join("gozetim", "DUR")):
+                return img
+            yeni = self._ekran_goruntusu_al_ham(force=True)
+            if yeni is not None and self._kare_imzasi(yeni) != imza:
+                log_yaz("Ekran görüntüsü yeniden canlı, devam ediliyor.", "BAŞARILI", etiket=self.port)
+                self._kare_imza, self._kare_imza_zamani = self._kare_imzasi(yeni), time.time()
+                return yeni
+            if time.time() - son_log >= 300:
+                log_yaz("Ekran görüntüsü hâlâ donmuş, bekleniyor...", "HATA", etiket=self.port)
+                son_log = time.time()
+
+    def _ekran_goruntusu_al_ham(self, force=False):
         """
         ANTI-CHEAT PHASE 3: Host-Side Capture (Windows PrintWindow API)
         - Android içindeki screencap tamamen iptal edildi.
@@ -342,6 +380,10 @@ class EkranOkuyucu:
         Kullanıcı isteği: map_butonu_new.png varsa şehirdeyiz, yoksa mapteyiz.
         """
         if self.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True):
+            # Çoğu pencere sol alttaki harita butonunu örtmüyor: pencere açıkken "şehirdeyiz" deme.
+            # (Aynı ekran görüntüsü üzerinde bakılır, force gerekmez.)
+            if self.ekranda_resim_bul("carpi_butonu.png", threshold=0.85):
+                return False
             return True
         return False
 
@@ -417,18 +459,56 @@ class EkranOkuyucu:
             log_yaz(f"Bölgesel OCR hatası: {e}", "HATA", etiket=self.port)
             return ""
 
+    def _kita_sayisi_beyaz_oku(self, x, y):
+        """Kıta panelindeki "3/5" yazısını, arka plandaki şehirden etkilenmeden okur:
+        beyaz pikselleri maskeler, alttaki komutan portresinin kenarını atar, yalnızca rakam ve '/' okur."""
+        try:
+            img = self.son_ekran_goruntusu
+            if img is None:
+                return ""
+            crop = img[max(0, y - 22):y + 22, x + 36:x + 110]
+            if crop.size == 0:
+                return ""
+            hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
+            maske = cv2.inRange(hsv, (0, 0, 200), (180, 60, 255))
+            n, etiket, st, _ = cv2.connectedComponentsWithStats(maske)
+            for i in range(1, n):
+                _, y0, _, h0, _ = st[i]
+                if y0 + h0 >= maske.shape[0] - 1 or h0 < 10:  # portre kenarı / kırıntı
+                    maske[etiket == i] = 0
+            maske = cv2.resize(maske, None, fx=4, fy=4, interpolation=cv2.INTER_NEAREST)
+            maske = cv2.copyMakeBorder(cv2.bitwise_not(maske), 20, 20, 20, 20, cv2.BORDER_CONSTANT, value=255)
+            return pytesseract.image_to_string(maske, config="--psm 7 -c tessedit_char_whitelist=0123456789/").strip()
+        except Exception:
+            return ""
+
     def kita_sayisi_oku(self):
         """
         Sağ üstteki kıta panelinden dışarıdaki kıta sayısını okur (örn. "3/5").
         Sayı, panelin mavi genişletme simgesinin hemen sağında yazar.
         Dönüş: (disarida, toplam) ya da okunamazsa None.
         """
-        ikon = self.ekranda_resim_bul("kita_paneli_ikon.png", threshold=0.85, force=True)
+        # Panel, bir pencere kapandıktan / haritadan dönüldükten sonra birkaç saniye geç çıkabiliyor
+        ikon = None
+        for bekleme in range(3):
+            ikon = self.ekranda_resim_bul("kita_paneli_ikon.png", threshold=0.85, force=True)
+            if ikon or bekleme == 2:
+                break
+            time.sleep(1.2)
         if not ikon:
+            # Teşhis: panel neden görünmüyor? (gözetimli çalıştırmada son durumu sakla)
+            try:
+                if os.path.isdir("gozetim") and self.son_ekran_goruntusu is not None:
+                    cv2.imwrite(os.path.join("gozetim", "kita_paneli_yok.png"), self.son_ekran_goruntusu)
+            except Exception:
+                pass
             return None
 
         for deneme in range(2):
-            metin = self.bolgesel_yazi_oku(ikon["x"] + 38, ikon["y"] - 20, ikon["x"] + 105, ikon["y"] + 20, lang='eng') or ""
+            # Önce yalnızca beyaz yazıyı ayıklayan okuma (panel şeffaf, arkadaki şehir OCR'ı şaşırtıyor), sonra eski OCR
+            metin = self._kita_sayisi_beyaz_oku(ikon["x"], ikon["y"])
+            if not re.search(r'\d\s*/\s*\d', metin):
+                metin = self.bolgesel_yazi_oku(ikon["x"] + 38, ikon["y"] - 20, ikon["x"] + 105, ikon["y"] + 20, lang='eng') or ""
             m = re.search(r'(\d)\s*/\s*(\d)', metin)
             if m:
                 disarida, toplam = int(m.group(1)), int(m.group(2))

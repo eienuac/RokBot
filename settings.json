@@ -6,29 +6,29 @@
       "port": "5555",
       "moduller": {
         "rss_aktif": true,
-        "egitim_aktif": false,
+        "egitim_aktif": true,
         "bina_aktif": false,
         "karakter_dongusu": false,
-        "yorgunluk_aktif": false,
+        "yorgunluk_aktif": true,
         "kesif_aktif": false,
         "hastane_aktif": false,
         "gorev_aktif": false,
-        "barbar_aktif": false
+        "barbar_aktif": true
       },
       "cooldownlar": {
-        "rss_dk": 15,
-        "egitim_dk": 5,
+        "rss_dk": 90,
+        "egitim_dk": 30,
         "bina_dk": 4,
-        "karakter_dk": 3,
+        "karakter_dk": 20,
         "mola_dk": 5,
         "gorev_dk": 3,
         "hastane_dk": 3
       },
       "rss_ayarlari": {
-        "hedef_kaynak": "gıda",
-        "hedef_kaynak_2": "odun",
-        "min_level": 1,
-        "max_level": 2
+        "hedef_kaynak": "odun",
+        "hedef_kaynak_2": "taş",
+        "min_level": 6,
+        "max_level": 6
       },
       "bina_koordinatlari": {
         "belediye": [
@@ -104,7 +104,7 @@
           0
         ]
       },
-      "barbar_level": 11
+      "barbar_level": 25
     },
     {
       "id": "2",

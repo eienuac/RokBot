@@ -171,19 +171,42 @@ class KarakterGorevi:
         if self.stop_kontrol(): return False
 
         self.log("Ayarlar menüsü açılıyor...", "EYLEM")
-        a = self.koordinatlar["ayarlar"]
-        self.eller.insansi_tikla(merkez_x=a[0], merkez_y=a[1])
+        # Profil penceresi açıldı mı? Açılmadıysa (1630,900) şehirde bir binaya (ör. surdaki gözetleme kulesi)
+        # denk gelip yükseltme penceresi açabiliyor: o yüzden "Ayarlar" yazısını görmeden basma.
+        ayarlar_btn = None
+        for deneme in range(4):
+            ayarlar_btn = self.goz.ekranda_resim_bul("profil_ayarlar.png", threshold=0.9, force=True)
+            if ayarlar_btn:
+                break
+            if deneme == 1 and self.goz.sehirde_miyim():
+                # Şehirde bir bina seçiliyken ilk dokunuş yalnızca seçimi kaldırıyor: profile bir kez daha bas
+                self.log("Profil açılmadı, profil resmine tekrar basılıyor...", "EYLEM")
+                self.eller.insansi_tikla(merkez_x=p[0], merkez_y=p[1])
+            rastgele_bekle(1.0, 1.4)
+        if not ayarlar_btn:
+            self.log("Profil penceresi açılmadı (Ayarlar butonu görünmüyor), karakter değişimi iptal ediliyor.", "UYARI")
+            sehre_don_garanti(self.eller, self.goz, self.log)
+            return False
+        # Yazının hemen üstündeki çark simgesine bas
+        self.eller.insansi_tikla(merkez_x=ayarlar_btn["x"], merkez_y=ayarlar_btn["y"] - 60)
         rastgele_bekle(2.0, 3.0)
         if self.stop_kontrol(): return False
 
         self.log("Karakter listesi açılıyor...", "EYLEM")
-        k_btn = self.goz.ekranda_resim_bul("karakter_karakterler.png", threshold=0.8, force=True)
+        # Ayarlar penceresi geç açılabiliyor: birkaç kez bekleyerek ara. Sabit koordinata basma:
+        # menü dizilişi hesaba göre değişiyor, (1385,280) bazı hesaplarda "Vali ara"ya denk geliyor.
+        k_btn = None
+        for _ in range(4):
+            k_btn = self.goz.ekranda_resim_bul("karakter_karakterler.png", threshold=0.8, force=True)
+            if k_btn:
+                break
+            rastgele_bekle(1.2, 1.6)
         if k_btn:
             self.eller.insansi_tikla(merkez_x=k_btn["x"], merkez_y=k_btn["y"])
         else:
-            self.log("Karakterler butonu (karakter_karakterler.png) bulunamadı, koordinat deneniyor...", "UYARI")
-            k_koord = self.koordinatlar["karakterler"]
-            self.eller.insansi_tikla(merkez_x=k_koord[0], merkez_y=k_koord[1])
+            self.log("Karakterler butonu (karakter_karakterler.png) bulunamadı, karakter değişimi iptal ediliyor.", "UYARI")
+            sehre_don_garanti(self.eller, self.goz, self.log)
+            return False
         
         rastgele_bekle(3.0, 4.0)
         if self.stop_kontrol(): return False

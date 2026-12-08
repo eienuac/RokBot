@@ -62,7 +62,28 @@ class HastaneGorevi:
             self.log("İyileştirme başlatılıyor...", "EYLEM")
             self.eller.insansi_tikla(iyilestir["x"], iyilestir["y"], genislik=150, yukseklik=50)
             rastgele_bekle(1.5, 2.5)
-            
+
+            # Kaynak yetersizse Hızlı Yenile / çantadaki paketlerle tamamla ve tekrar bas
+            from utils.kaynak_paketi import kaynak_eksikse_tamamla
+
+            def iyilestir_tekrar():
+                btn = self.fresh_bul("hospital_heal_button.png", threshold=0.7)
+                if not btn:
+                    return False
+                self.log("Kaynak tamamlandı, İyileştir'e tekrar basılıyor...", "EYLEM")
+                self.eller.insansi_tikla(btn["x"], btn["y"], genislik=150, yukseklik=50)
+                return True
+
+            if not kaynak_eksikse_tamamla(self.goz, self.eller, self.log, iyilestir_tekrar):
+                self.log("İyileştirme için kaynak tamamlanamadı, hastane işlemi iptal.", "UYARI")
+                for _ in range(3):
+                    carpi = self.fresh_bul("carpi_butonu.png", threshold=0.8)
+                    if not carpi:
+                        break
+                    self.eller.insansi_tikla(carpi["x"], carpi["y"], genislik=carpi["w"], yukseklik=carpi["h"])
+                    rastgele_bekle(1.0, 1.5)
+                return True
+
             # 4. İttifak Yardımı İste
             # Menüyü kapat → hastane binasına tekrar tıkla → yardım eli ara
             carpi_yd = self.fresh_bul("carpi_butonu.png", threshold=0.7)

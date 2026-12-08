@@ -8,6 +8,16 @@ import os
 from datetime import datetime
 import re
 
+# Bina Editörü (GUI) anahtarı -> dahili bina adı
+GUI_BINA_ANAHTARLARI = {
+    "belediye": "Belediye_Binasi", "duvar": "Duvar", "taverna": "Taverna",
+    "tas_ocagi": "Tas_Ocagi", "hastane": "Hastane", "kisla": "Kisla",
+    "ciftlik": "Ciftlik", "kesif_kampi": "Kesif_Kampi", "depo": "Depo",
+    "ittifak": "Ittifak_Merkezi", "akademi": "Akademi", "okculuk": "Okculuk_Alani",
+    "kereste": "Kereste_Fabrikasi", "ticaret": "Ticaret_Merkezi", "altin": "Altin_Madeni",
+    "ahir": "Ahir", "suvari": "Ahir", "kusatma": "Kusatma_Atolyesi",
+}
+
 class BinaGorevi:
     def __init__(self, port, stop_event=None, karakter_adi=None, goz=None, eller=None, bina_koordinatlari=None):
         self.port = str(port)
@@ -131,6 +141,11 @@ class BinaGorevi:
 
 
         self.state = self.state_yukle()
+        # Karakterin kendi bina koordinatları (Bina Editörü'nde resimden seçilir; her şehrin düzeni farklı)
+        # port ayarlarını ezer. Anahtarlar GUI adlarıdır (belediye, kisla...).
+        for ad, k in (self.state.get("bina_koordinatlari") or {}).items():
+            if k and any(k):
+                self.bina_koordinatlari[GUI_BINA_ANAHTARLARI.get(ad, ad)] = tuple(k)
 
         # Bina adı eşleştirme sözlüğü (OCR -> Dahili Anahtar)
         self.bina_adi_haritasi = {
@@ -479,6 +494,9 @@ class BinaGorevi:
                 # Doğru binaya mı tıklandı? (Şehir düzeni karakterden karaktere farklı; koordinat başka binaya denk gelebilir)
                 okunan_bina, okunan_seviye, ham_isim = self._seritten_seviye_oku(koord[0], koord[1])
                 if okunan_bina != bina_adi:
+                    # Nokta etkinlik ikonu / kaynak balonu altında kalmış olabilir: çevresini dene
+                    okunan_bina, okunan_seviye, ham_isim = self._cevresini_dene(bina_adi, koord, okunan_bina, okunan_seviye, ham_isim)
+                if okunan_bina != bina_adi:
                     if okunan_bina:
                         self.log(f"⚠️ {bina_adi} koordinatı '{ham_isim}' binasına denk geliyor, yükseltilmeden atlanıyor.", "UYARI")
                         if okunan_seviye:
@@ -521,42 +539,25 @@ class BinaGorevi:
                         self.kapat_ve_resetle()
                         return False
                     
-                    if self.goz.ekranda_resim_bul("kaynaklari_sec_butonu.png", threshold=0.7):
-                        self.log("Kaynak yetersiz! Kaynak paketleri kullanılmaya çalışılıyor...", "EYLEM")
-                        kaynak_saglanacak = self._kaynak_paketlerini_kullan()
-                        if kaynak_saglanacak:
-                            # Kaynaklar sağlandı, çarpıya basıp yükseltmeyi tekrar dene
-                            carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.7)
-                            if carpi:
-                                self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
-                                rastgele_bekle(1.5, 2.0)
-                            # Yükselt butonuna tekrar bas
-                            mavi_buton2 = self.goz.ekranda_resim_bul("mavi_yukselt_butonu.png", threshold=0.90)
-                            if mavi_buton2:
-                                self.eller.insansi_tikla(merkez_x=mavi_buton2["x"], merkez_y=mavi_buton2["y"])
-                                rastgele_bekle(2.0, 3.0)
-                                # Tekrar kaynak kontrolü
-                                if self.goz.ekranda_resim_bul("kaynaklari_sec_butonu.png", threshold=0.7):
-                                    self.log("Kaynak paketleri yeterli olmadı. İşlem iptal.", "UYARI")
-                                    self.kapat_ve_resetle()
-                                    return False
-                            else:
-                                self.log("Yükselt butonu tekrar bulunamadı.", "UYARI")
-                                self.kapat_ve_resetle()
+                    if self.goz.ekranda_resim_bul("kaynaklari_sec_butonu.png", threshold=0.7, force=True):
+                        from utils.kaynak_paketi import kaynak_eksikse_tamamla
+
+                        def yukselt_tekrar():
+                            m = self.goz.ekranda_resim_bul("mavi_yukselt_butonu.png", threshold=0.90, force=True)
+                            if not m:
                                 return False
-                        else:
-                            # Kaynak paketleri yetersiz, çık
-                            self.log("Kaynak paketleri yetersiz. İşlem iptal.", "UYARI")
-                            # İlk çarpı: kaynak seçim ekranını kapat
-                            carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.7)
-                            if carpi:
-                                self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
-                                rastgele_bekle(1.0, 1.5)
-                            # İkinci çarpı: bina menüsünü kapat
-                            carpi2 = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.7)
-                            if carpi2:
-                                self.eller.insansi_tikla(merkez_x=carpi2["x"], merkez_y=carpi2["y"])
-                                rastgele_bekle(1.0, 1.5)
+                            self.log("Kaynak tamamlandı, Yükselt'e tekrar basılıyor...", "EYLEM")
+                            self.eller.insansi_tikla(merkez_x=m["x"], merkez_y=m["y"])
+                            return True
+
+                        if not kaynak_eksikse_tamamla(self.goz, self.eller, self.log, yukselt_tekrar):
+                            self.log("Kaynak tamamlanamadı. İşlem iptal.", "UYARI")
+                            self.kapat_ve_resetle()
+                            return False
+                        rastgele_bekle(1.0, 1.5)
+                        if self.goz.ekranda_resim_bul("mavi_yukselt_butonu.png", threshold=0.90, force=True):
+                            self.log("Yükseltme penceresi hâlâ açık, inşaat başlamadı. İşlem iptal.", "UYARI")
+                            self.kapat_ve_resetle()
                             return False
 
                     self.insaat_kaydet(bina_adi)
@@ -591,6 +592,25 @@ class BinaGorevi:
     # ============================================================
     # YARDIMCI FONKSİYONLAR
     # ============================================================
+    def _cevresini_dene(self, bina_adi, koord, okunan_bina, okunan_seviye, ham_isim):
+        """Kayıtlı nokta binayı seçmediyse (ikon/balon/başka bina) çevresindeki noktaları dener."""
+        from utils.navigation import sehre_don_garanti
+        for dx, dy in ((0, 40), (-45, 15), (45, 15), (0, -35), (0, 75)):
+            if self.stop_kontrol():
+                break
+            # Önceki tıklama pencere açtıysa kapat, seçimi bırakmak için kamerayı sıfırla
+            if not self.goz.sehirde_miyim():
+                sehre_don_garanti(self.eller, self.goz, self.log)
+            self.kamera_sabitle()
+            x, y = koord[0] + dx, koord[1] + dy
+            self.log(f"{bina_adi}: kayıtlı nokta tutmadı ('{ham_isim or 'şerit yok'}'), ({x},{y}) deneniyor...", "EYLEM")
+            self.eller.insansi_tikla(merkez_x=x, merkez_y=y, genislik=8, yukseklik=8)
+            rastgele_bekle(1.5, 2.0)
+            okunan_bina, okunan_seviye, ham_isim = self._seritten_seviye_oku(x, y)
+            if okunan_bina == bina_adi:
+                break
+        return okunan_bina, okunan_seviye, ham_isim
+
     def menuyu_kapat(self):
         """Açık pencereyi kapatır: çarpı, kapat ve kapatma/ klasöründeki tüm X şablonları denenir
         (yükseltme penceresinin çarpısı kapat_butonu.png ile eşleşmiyordu)."""
@@ -603,60 +623,6 @@ class BinaGorevi:
             self.eller.insansi_tikla(merkez_x=kapat_koord["x"], merkez_y=kapat_koord["y"])
             rastgele_bekle(1.0, 1.5)
         rastgele_bekle(0.5, 1.0)
-
-    def _kaynak_paketlerini_kullan(self):
-        """Kaynak yetersiz olduğunda kaynak paketlerini kullanmaya çalışır.
-        
-        Akış:
-        1. Kaynakları seç butonuna tıkla
-        2. Kullan butonuna tıkla
-        3. Kaynak X butonuna tıkla
-        4. Kaynak yeşil kontrolü yap
-        5. Yeşil yoksa başka kullan butonu ara, tekrarla
-        6. Yeşil varsa True, yoksa False döndür
-        """
-        # 1. Kaynakları seç butonuna tıkla
-        kaynak_sec = self.goz.ekranda_resim_bul("kaynaklari_sec_butonu.png", threshold=0.7)
-        if kaynak_sec:
-            self.eller.insansi_tikla(merkez_x=kaynak_sec["x"], merkez_y=kaynak_sec["y"])
-            rastgele_bekle(1.5, 2.0)
-        else:
-            self.log("Kaynakları seç butonu bulunamadı.", "UYARI")
-            return False
-
-        # 2-5. Kullan döngüsü (Birden fazla kaynak tipi eksik olabilir)
-        max_deneme = 4  # En fazla 4 farklı kaynak tipi denenebilir
-        for deneme in range(max_deneme):
-            if self.stop_kontrol(): return False
-
-            # Kullan butonunu bul ve tıkla
-            kullan = self.goz.ekranda_resim_bul("kullan_butonu.png", threshold=0.7)
-            if not kullan:
-                self.log(f"Kullan butonu bulunamadı (Deneme {deneme+1}).", "UYARI")
-                break
-
-            self.log(f"Kullan butonuna tıklanıyor (Deneme {deneme+1})...", "EYLEM")
-            self.eller.insansi_tikla(merkez_x=kullan["x"], merkez_y=kullan["y"])
-            rastgele_bekle(1.0, 1.5)
-
-            # Kaynak X butonuna tıkla (kaynağı uygula/onayla)
-            kaynak_x = self.goz.ekranda_resim_bul("kaynak_x_butonu.png", threshold=0.7)
-            if kaynak_x:
-                self.eller.insansi_tikla(merkez_x=kaynak_x["x"], merkez_y=kaynak_x["y"])
-                rastgele_bekle(1.0, 1.5)
-
-            # Kaynak yeşil kontrolü (yeterli hale geldi mi?)
-            yesil = self.goz.ekranda_resim_bul("kaynak_yesil.png", threshold=0.7)
-            if yesil:
-                self.log("✅ Kaynak paketleri ile gereksinim karşılandı!", "BAŞARILI")
-                return True
-            else:
-                self.log(f"Kaynak hala yetersiz, başka paket aranıyor... (Deneme {deneme+1})", "EYLEM")
-                # Bir sonraki kullan butonunu aramak için devam et
-
-        # Tüm denemelerden sonra hala yeşil yoksa başarısız
-        self.log("Tüm kaynak paketleri denendi, hala yetersiz.", "UYARI")
-        return False
 
     def kapat_ve_resetle(self):
         """
@@ -861,17 +827,53 @@ class BinaGorevi:
             bx, by, bw, bh = serit
             ham_isim = self.goz.bolgesel_yazi_oku(bx + 70, by + 12, bx + bw - 70, by + bh - 22, lang='tur').strip()
             cx = bx + bw // 2
-            ham_seviye = self.goz.bolgesel_yazi_oku(cx - 100, by + bh - 8, cx + 100, by + bh + 32, lang='eng')
-            # OCR'ın rakamlarla karıştırdığı harfleri düzelt ("Sevivel6" -> 16)
-            duz = re.sub(r'[lI|!]', '1', ham_seviye).replace('O', '0').replace('o', '0')
-            sayilar = [int(s) for s in re.findall(r'\d{1,2}', duz)]
-            seviye = sayilar[-1] if sayilar and 1 <= sayilar[-1] <= 25 else None
+            seviye = self._seritten_seviye_rakami(ekran, serit)
+            if seviye is None:
+                ham_seviye = self.goz.bolgesel_yazi_oku(cx - 100, by + bh - 8, cx + 100, by + bh + 32, lang='eng')
+                # OCR'ın rakamlarla karıştırdığı harfleri düzelt ("Sevivel6" -> 16)
+                duz = re.sub(r'[lI|!]', '1', ham_seviye).replace('O', '0').replace('o', '0')
+                sayilar = [int(s) for s in re.findall(r'\d{1,2}', duz)]
+                seviye = sayilar[-1] if sayilar and 1 <= sayilar[-1] <= 25 else None
             anahtar = self._seritteki_bina_anahtari(ham_isim)
             if anahtar and seviye:
                 return anahtar, seviye, ham_isim
             if deneme == 0:
                 rastgele_bekle(0.6, 1.0, bilgi_ver=False)
         return anahtar, seviye, ham_isim
+
+    def _seritten_seviye_rakami(self, ekran, serit):
+        """Şeridin altındaki 'Seviye N' yazısından sadece sayıyı okur (beyaz yazı maskesi + rakam OCR)."""
+        import cv2
+        import numpy as np
+        try:
+            import pytesseract
+            bx, by, bw, bh = serit
+            cx = bx + bw // 2
+            c = ekran[max(0, by + bh - 22):by + bh + 30, max(0, cx - 120):cx + 120]
+            w = cv2.inRange(cv2.cvtColor(c, cv2.COLOR_BGR2HSV), (0, 0, 150), (180, 90, 255))
+            cols = np.where(w.sum(0) > 0)[0]
+            if len(cols) == 0:
+                return None
+            # Sütun boşluklarına göre kelimelere ayır: "Seviye" ve sayı; en sağdaki kelime sayıdır
+            gruplar = [[cols[0], cols[0]]]
+            for cc in cols[1:]:
+                if cc - gruplar[-1][1] > 7:
+                    gruplar.append([cc, cc])
+                else:
+                    gruplar[-1][1] = cc
+            if len(gruplar) < 2:
+                return None
+            a, b = gruplar[-1]
+            d = w[:, max(0, a - 3):b + 4]
+            d = cv2.resize(d, None, fx=3, fy=3, interpolation=cv2.INTER_CUBIC)
+            d = cv2.copyMakeBorder(255 - d, 25, 25, 25, 25, cv2.BORDER_CONSTANT, value=255)
+            t = pytesseract.image_to_string(d, config="--psm 7 -c tessedit_char_whitelist=0123456789")
+            sayi = re.findall(r"\d{1,2}", t)
+            if sayi and 1 <= int(sayi[0]) <= 25:
+                return int(sayi[0])
+        except Exception:
+            pass
+        return None
 
     def seviyeleri_seritten_tara(self):
         """

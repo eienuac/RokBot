@@ -85,10 +85,45 @@ class BotMotoru:
             return max(0, sonraki - time.time())
         return self.tracker.kalan_sure_sn("egitim", self._cooldown_sn("egitim_dk"))
 
+    def _rss_kalan_sn(self):
+        """Toplama görevine kalan süre: Kıtalar penceresinden okunan ilk dönecek kıtanın zamanı (bu karakter için),
+        yoksa normal toplama beklemesi."""
+        sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("rss_sonraki_kontrol")
+        if sonraki:
+            return max(0, sonraki - time.time())
+        return self.tracker.kalan_sure_sn("rss", self._cooldown_sn("rss_dk"))
+
+    def _rss_suresi_bekleniyor(self):
+        """Bu karakterde bütün kıtalar dışarıda ve dönüş zamanı biliniyorsa True (karakter döngüsü toplamayı beklemez)."""
+        sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("rss_sonraki_kontrol")
+        return bool(sonraki and sonraki > time.time())
+
     def _egitim_suresi_bekleniyor(self):
         """Bu karakterde eğitimler sürüyor ve bitiş zamanı biliniyorsa True (karakter döngüsü eğitimi beklemez)."""
         sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("egitim_sonraki_kontrol")
         return bool(sonraki and sonraki > time.time())
+
+    def _mola_oncesi_hazir_is_var(self):
+        """Aktif karakterde süresi dolmuş eğitim veya toplama varsa True."""
+        aktif = self.get_aktif_karakter_adi()
+        char_mod = self.karakter_ayarlarini_yukle(aktif).get("moduller", {})
+        moduller = self.ayarlar.get("moduller", {})
+        def acik(a): return char_mod.get(a, moduller.get(a, True))
+        return (acik("egitim_aktif") and self._egitim_kalan_sn() <= 0) or (acik("rss_aktif") and self._rss_kalan_sn() <= 0)
+
+    def _toplama_raporlarini_oku(self, karakter, aralik_sn=2 * 3600):
+        """Bu karakterin toplama raporlarını en fazla 2 saatte bir okuyup toplama_raporu_<port>.csv'ye ekler."""
+        son = self.karakter_ayarlarini_yukle(karakter).get("rapor_son_okuma", 0)
+        if time.time() - son < aralik_sn:
+            return
+        try:
+            from utils.toplama_raporu import raporlari_oku
+            sonuc = raporlari_oku(self.goz, self.eller, self.log, self.port, karakter)
+            if sonuc is not None:
+                self._karakter_ayari_yaz("rapor_son_okuma", time.time())
+        except Exception as e:
+            self.log(f"Toplama raporu okunurken hata: {e}", "HATA")
+        self.kurtarma_kontrolu()
 
     def _karakter_ayari_yaz(self, anahtar, deger):
         aktif = self.get_aktif_karakter_adi()
@@ -152,6 +187,33 @@ class BotMotoru:
         self.log(f"Kurtarma Protokolü: Oyun {max_bekleme_sn} sn içinde şehre yüklenemedi.", "HATA")
         return False
 
+    def _ag_baglantisi_kontrol(self, max_bekleme_sn=90):
+        """Bağlantı kesildi penceresi açıksa ONAYLA'ya basar ve şehir yüklenene kadar bekler.
+        Pencere yoksa False, şehir yüklendiyse True döner."""
+        import random
+        import time
+        if not (self.goz.ekranda_resim_bul("ag_baglanti_kesildi.png", threshold=0.8, force=True)
+                or self.goz.ekranda_resim_bul("ag_onayla_butonu.png", threshold=0.85, force=True)):
+            return False
+        self.log("Kurtarma Protokolü: 'Ağ bağlantısı kesildi' penceresi açık, ONAYLA'ya basılıyor...", "UYARI")
+        baslangic = time.time()
+        while time.time() - baslangic < max_bekleme_sn:
+            self.goz.ekran_goruntusu_al(force=True)
+            onayla = self.goz.ekranda_resim_bul("ag_onayla_butonu.png", threshold=0.85, force=True)
+            if onayla:
+                self.eller.insansi_tikla(onayla["x"], onayla["y"], genislik=120, yukseklik=30)
+                time.sleep(random.uniform(5.0, 6.0))
+                continue
+            if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
+                self.log("Kurtarma Protokolü: Yeniden bağlanıldı, şehir yüklendi.", "BAŞARILI")
+                return True
+            devam = self.goz.ekranda_resim_bul("danisman_devam_ok.png", threshold=0.9, force=True)
+            if devam:
+                self.eller.insansi_tikla(merkez_x=devam["x"], merkez_y=devam["y"], genislik=20, yukseklik=20)
+            time.sleep(3)
+        self.log("Kurtarma Protokolü: Yeniden bağlandıktan sonra şehir doğrulanamadı.", "HATA")
+        return False
+
     def kurtarma_kontrolu(self):
         self.goz.ekran_goruntusu_al(force=True)
         # Kullanıcı kuralı: map_butonu_new.png varsa şehirdeyiz, yoksa mapteyiz (veya bugdayız).
@@ -169,6 +231,10 @@ class BotMotoru:
             self.oyunu_yeniden_ac()
             if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
                 return
+
+        # "Ağ bağlantısı kesildi" penceresi (genelde uzun moladan sonra): ONAYLA'ya bas, yeniden bağlanmasını bekle
+        if self._ag_baglantisi_kontrol():
+            return
 
         harita_butonu = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70)
         
@@ -196,6 +262,14 @@ class BotMotoru:
             self.log("Kurtarma Protokolü: Tıklama işe yaramadı, açık menü aranıyor...", "HATA")
             # Açık menü kalmış olma ihtimaline karşı eski çarpı kapatma mantığı
             for i in range(3):
+                # Çarpısı olmayan onay penceresi (ör. yarıda kalmış "Karakter Girişi"): arkadaki pencerelerin X'i
+                # bu pencere açıkken işe yaramaz, önce HAYIR ile iptal et
+                hayir = self.goz.ekranda_resim_bul("karakter_hayir_butonu.png", threshold=0.8, force=True)
+                if hayir:
+                    self.log(f"Onay penceresi açık kalmış, HAYIR'a basılıyor (Adım {i+1})...", "EYLEM")
+                    self.eller.insansi_tikla(hayir["x"], hayir["y"])
+                    time.sleep(1.5)
+                    continue
                 # force=True: Önceki adımlarda bulunamayan butonlar 25sn soğumaya girer, kurtarma sırasında bunu atla
                 # Çarpı, kapat ve templates/kapatma/ klasöründeki tüm X'ler (teklif pencereleri vb.)
                 carpi = kapatma_butonu_bul(self.goz, threshold=0.7)
@@ -294,12 +368,17 @@ class BotMotoru:
 
         # Karakter döngüsü: Geçilen karakterde yapılan görevler. Toplama ve eğitim yapılmadan karakter değiştirilmez.
         karakterde_yapilanlar = set()
+        mola_oncesi_tur = False
 
         try:
             while not (stop_event and stop_event.is_set()):
 
-                # --- SEANS/MOLA KONTROLÜ (Anti-Cheat: 7/24 aktif olmayı engeller) ---
-                if self.zamanlayici.mola_kontrol():
+                # Mola vakti geldiğinde hazır eğitim/toplama varsa önce onlar yapılır (oyuncu yatmadan askerini basar)
+                if not mola_oncesi_tur and self.zamanlayici.mola_zamani_geldi_mi() and self._mola_oncesi_hazir_is_var():
+                    mola_oncesi_tur = True
+                    self.log("Mola vakti geldi ama hazır eğitim/toplama var, önce onlar yapılıyor...", "SİSTEM")
+                elif self.zamanlayici.mola_kontrol():
+                    mola_oncesi_tur = False
                     self.log("💤 Mola zamanı, oyuncu gibi ara veriliyor...", "SİSTEM")
                     
                     # Anti-Cheat: Mola sırasında Persistent ADB shell'i kapat (uzun ömürlü process izini yok et)
@@ -331,6 +410,8 @@ class BotMotoru:
                     gerekli = {g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)}
                     if self._egitim_suresi_bekleniyor():
                         gerekli.discard("egitim")
+                    if self._rss_suresi_bekleniyor():
+                        gerekli.discard("rss")
                     return gerekli <= karakterde_yapilanlar
 
                 # --- Hazırda Yapılacak Görev Var mı Kontrolü (Ekran görüntüsü almadan önce) ---
@@ -338,7 +419,7 @@ class BotMotoru:
                 
                 if mod_aktif("barbar_aktif", False) and self.tracker.hazir_mi("barbar", self._cooldown_sn("barbar_dk")):
                     gorev_hazir = True
-                elif mod_aktif("rss_aktif") and self.tracker.hazir_mi("rss", self._cooldown_sn("rss_dk")):
+                elif mod_aktif("rss_aktif") and self._rss_kalan_sn() <= 0:
                     gorev_hazir = True
                 elif mod_aktif("egitim_aktif") and self._egitim_kalan_sn() <= 0:
                     gorev_hazir = True
@@ -356,11 +437,11 @@ class BotMotoru:
                 if not gorev_hazir:
                     min_bekleme = float('inf')
                     if mod_aktif("barbar_aktif", False): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("barbar", self._cooldown_sn("barbar_dk")))
-                    if mod_aktif("rss_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("rss", self._cooldown_sn("rss_dk")))
+                    if mod_aktif("rss_aktif"): min_bekleme = min(min_bekleme, self._rss_kalan_sn())
                     if mod_aktif("egitim_aktif"): min_bekleme = min(min_bekleme, self._egitim_kalan_sn())
                     if mod_aktif("bina_aktif", False): min_bekleme = min(min_bekleme, self._bina_kalan_sn())
                     # Toplama/eğitim bu karakterde yapılmadıysa karakter beklemesi uyandırmasın (onlar zaten kendi sürelerinde uyandırır)
-                    if mod_aktif("karakter_dongusu", False) and ({g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)} - ({"egitim"} if self._egitim_suresi_bekleniyor() else set())) <= karakterde_yapilanlar:
+                    if mod_aktif("karakter_dongusu", False) and ({g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)} - ({"egitim"} if self._egitim_suresi_bekleniyor() else set()) - ({"rss"} if self._rss_suresi_bekleniyor() else set())) <= karakterde_yapilanlar:
                         min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("karakter", self._cooldown_sn("karakter_dk")))
                     if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("hastane", self._cooldown_sn("hastane_dk")))
                     if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("gorev", self._cooldown_sn("gorev_dk")))
@@ -437,6 +518,11 @@ class BotMotoru:
                     # %25 ihtimalle sadece 2-4 görev kontrol et
                     kontrol_sayisi = random.randint(2, 4)
                     gorev_listesi = gorev_listesi[:kontrol_sayisi]
+                    # Süresi dolmuş eğitim/toplama kısmi kontrolde de atlanmaz (askerler/kıtalar boşta beklemesin)
+                    if mod_aktif("egitim_aktif") and self._egitim_kalan_sn() <= 0 and "egitim" not in gorev_listesi:
+                        gorev_listesi.append("egitim")
+                    if mod_aktif("rss_aktif") and self._rss_kalan_sn() <= 0 and "barbar_ve_rss" not in gorev_listesi:
+                        gorev_listesi.append("barbar_ve_rss")
                     self.log(f"🔀 Bu döngüde kısmi kontrol: {', '.join(gorev_listesi)}", "BİLGİ")
                 else:
                     self.log(f"🔀 Bu döngüdeki görev kontrol sırası: {', '.join(gorev_listesi)}", "BİLGİ")
@@ -489,12 +575,12 @@ class BotMotoru:
                                     self.tracker.guncelle("barbar")
 
                             # Eğer Barbar çalışmadıysa (aktif değilse veya AP dolu değilse), RSS'i normal cooldown'ına göre çalıştır
-                            if not barbar_calisti and mod_aktif("rss_aktif") and self.tracker.hazir_mi("rss", self._cooldown_sn("rss_dk")):
+                            if not barbar_calisti and mod_aktif("rss_aktif") and self._rss_kalan_sn() <= 0:
                                 self.log(">>> GÖREV: Kaynak Toplama başlıyor...", "SİSTEM")
                                 self._rss_gorevi_calistir(hedef, hedef_2, rss_ayar, stop_event)
                                 self.tracker.guncelle("rss")
                                 karakterde_yapilanlar.add("rss")
-                                self.log(f"Kaynak Toplama tamamlandı. Sonraki: {self._cooldown_sn('rss_dk')//60} dk sonra.", "UYARI")
+                                self.log(f"Kaynak Toplama tamamlandı. Sonraki: {int(self._rss_kalan_sn())//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "egitim":
@@ -527,6 +613,9 @@ class BotMotoru:
 
                         elif gorev_adi == "karakter":
                             if karakter_gecisi_hazir():
+                                # Karakterden ayrılmadan önce toplama raporlarını oku (posta karakter başına)
+                                if mod_aktif("rapor_aktif"):
+                                    self._toplama_raporlarini_oku(aktif_karakter)
                                 self.log(">>> GÖREV: Karakter Değişimi başlıyor...", "SİSTEM")
                                 onceki_karakter = self.get_aktif_karakter_adi()
                                 kg = KarakterGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
@@ -625,6 +714,8 @@ class BotMotoru:
         )
         # baslat() artık tüm kıtaları kendi içinde gönderiyor ve ilk kaynak biterse hedefler arasında geçiş yapıyor.
         sonuc = rss.baslat()
+        # Kıtaların dönüş zamanı (biliniyorsa) bu karakterin toplama beklemesi olur
+        self._karakter_ayari_yaz("rss_sonraki_kontrol", rss.sonraki_kontrol)
 
         self.log("Kaynak arama işlemi sona erdi.", "BİLGİ")
 

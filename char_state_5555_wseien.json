@@ -1,0 +1,26 @@
+{
+  "moduller": {
+    "rss_aktif": true,
+    "egitim_aktif": true,
+    "bina_aktif": false,
+    "karakter_dongusu": true,
+    "yorgunluk_aktif": true,
+    "kesif_aktif": false,
+    "hastane_aktif": false,
+    "gorev_aktif": false,
+    "barbar_aktif": false
+  },
+  "cooldownlar": {
+    "rss_dk": 5,
+    "egitim_dk": 5,
+    "bina_dk": 4,
+    "karakter_dk": 3,
+    "mola_dk": 5,
+    "gorev_dk": 3,
+    "hastane_dk": 3
+  },
+  "barbar_level": 11,
+  "egitim_sonraki_kontrol": 1796835269.146066,
+  "rss_sonraki_kontrol": 1796782810.2703614,
+  "rapor_son_okuma": 1796772368.0947819
+}

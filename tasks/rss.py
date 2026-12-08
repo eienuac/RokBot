@@ -20,6 +20,8 @@ class KaynakToplayici:
         self.stop_event = stop_event
         self.goz = goz if goz else EkranOkuyucu(port=self.port)
         self.eller = eller if eller else EmulatorBaglantisi(port=self.port)
+        # Tüm kıtalar dışarıdaysa ilk dönecek kıtanın zamanı (+5-10 dk pay); bilinmiyorsa None
+        self.sonraki_kontrol = None
 
     def log(self, mesaj, tur="BİLGİ"):
         log_yaz(mesaj, tur, etiket=self.port)
@@ -73,22 +75,33 @@ class KaynakToplayici:
 
         # Arama butonuna bas
         self.log("Arama menüsü açılıyor...", "EYLEM")
-        arama_btn = self.goz.ekranda_resim_bul("arama_butonu.png", threshold=0.7)
-        if arama_btn:
-            self.eller.insansi_tikla(arama_btn["x"], arama_btn["y"], genislik=arama_btn["w"], yukseklik=arama_btn["h"])
-        else:
-            self.eller.insansi_tikla(merkez_x=80, merkez_y=820, genislik=50, yukseklik=50)
+        # Sabit koordinata KÖR basma: haritaya geçilememişse (80,820) şehirde inşa çekicine, kaynak ikonu
+        # koordinatları da binalara denk geliyor (bir kez Gözetleme Kulesi yükseltme penceresini açtı).
+        arama_btn = None
+        for _ in range(3):
+            arama_btn = self.goz.ekranda_resim_bul("arama_butonu.png", threshold=0.7, force=True)
+            if arama_btn:
+                break
+            rastgele_bekle(0.8, 1.2)
+        if not arama_btn:
+            self.log("Arama butonu bulunamadı (haritada değiliz?), toplama iptal.", "UYARI")
+            return None
+        self.eller.insansi_tikla(arama_btn["x"], arama_btn["y"], genislik=arama_btn["w"], yukseklik=arama_btn["h"])
         rastgele_bekle(0.7, 1.2)
 
         # Kaynak ikonuna bas
         ikon_adi = kaynak_buton_isimleri.get(hedef_k)
-        ikon_pos = self.goz.ekranda_resim_bul(ikon_adi, threshold=0.7) if ikon_adi else None
-        
-        if ikon_pos:
-            self.eller.insansi_tikla(ikon_pos["x"], ikon_pos["y"], genislik=ikon_pos["w"], yukseklik=ikon_pos["h"])
-            hedef_x, hedef_y = ikon_pos["x"], ikon_pos["y"]
-        else:
-            self.eller.insansi_tikla(merkez_x=hedef_x, merkez_y=hedef_y, genislik=80, yukseklik=80)
+        ikon_pos = None
+        for _ in range(3):
+            ikon_pos = self.goz.ekranda_resim_bul(ikon_adi, threshold=0.7, force=True) if ikon_adi else None
+            if ikon_pos:
+                break
+            rastgele_bekle(0.6, 1.0)
+        if not ikon_pos:
+            self.log("Arama panelinde kaynak simgesi bulunamadı, toplama iptal.", "UYARI")
+            return None
+        self.eller.insansi_tikla(ikon_pos["x"], ikon_pos["y"], genislik=ikon_pos["w"], yukseklik=ikon_pos["h"])
+        hedef_x, hedef_y = ikon_pos["x"], ikon_pos["y"]
         
         rastgele_bekle(0.7, 1.2)
         return hedef_x, hedef_y
@@ -287,14 +300,87 @@ class KaynakToplayici:
         self.log(">>> KITA TOPLAMAYA ÇIKTI! <<<", "BAŞARILI")
         return True
 
+    def toplama_surelerini_oku(self, kita_durumu=None):
+        """
+        Tüm kıtalar dışarıdaysa 'Kıtalar' penceresini açıp kalan süreleri okur ("Toplama 03:34:41").
+        İlk dönecek kıtanın süresi + 5-10 dk pay -> self.sonraki_kontrol (bot o zamana kadar toplamaya bakmaz).
+        Boşta kıta varsa ya da süre okunamazsa None kalır (normal toplama beklemesi).
+        Yürüyüş (kaynağa giden) satırları sayılmaz: onların toplaması saatler sürer.
+        """
+        self.sonraki_kontrol = None
+        try:
+            if not kita_durumu:
+                kita_durumu = self.goz.kita_sayisi_oku()
+            if not kita_durumu:
+                self.log("Kıta sayısı okunamadı, kıta süreleri okunmayacak (normal toplama beklemesi).", "BİLGİ")
+                return None
+            if kita_durumu[0] < kita_durumu[1]:
+                return None  # Boşta kıta var: normal bekleme
+            disarida, toplam = kita_durumu
+
+            ikon = self.goz.ekranda_resim_bul("kita_paneli_ikon.png", threshold=0.85, force=True)
+            if not ikon:
+                self.log("Kıta paneli simgesi bulunamadı, kıta süreleri okunmayacak.", "BİLGİ")
+                return None
+            self.eller.insansi_tikla(ikon["x"], ikon["y"], genislik=20, yukseklik=20)
+            rastgele_bekle(1.5, 2.0)
+
+            sureler = []
+
+            def oku():
+                self.goz.ekran_goruntusu_al(force=True)
+                metin = self.goz.bolgesel_yazi_oku(730, 280, 1390, 975, lang='tur') or ""
+                for satir in metin.splitlines():
+                    if re.search(r'y[uü]r[uü]|intikal', satir, re.IGNORECASE):
+                        continue
+                    for sa, dk, sn in re.findall(r'(\d{1,2}):(\d{2}):(\d{2})', satir):
+                        sureler.append(int(sa) * 3600 + int(dk) * 60 + int(sn))
+
+            oku()
+            if toplam > 3:
+                # Pencerede 3 kıta görünüyor, kalanlar için aşağı kaydır
+                self.eller.insansi_kaydir(960, 880, 960, 420)
+                rastgele_bekle(0.8, 1.2)
+                oku()
+
+            # Pencere sol alttaki harita butonunu örtmüyor: "şehirde miyim" pencere açıkken de evet der.
+            # Bu yüzden çarpı ekrandan kaybolana kadar kapat (kaydırma ataleti ilk dokunuşu yutabiliyor).
+            rastgele_bekle(0.6, 0.9)
+            for _ in range(3):
+                kapat = kapatma_butonu_bul(self.goz, threshold=0.7)
+                if not kapat:
+                    break
+                self.eller.insansi_tikla(kapat["x"], kapat["y"])
+                rastgele_bekle(1.2, 1.6)
+            else:
+                self.log("Kıtalar penceresi kapanmadı, garantili dönüş deneniyor.", "UYARI")
+                self._sehre_don_garanti()
+            if not self.goz.sehirde_miyim():
+                self._sehre_don_garanti()
+
+            if not sureler:
+                self.log("Kıta süreleri okunamadı, normal toplama beklemesi kullanılacak.", "BİLGİ")
+                return None
+            en_kisa = min(sureler)
+            pay = random.randint(300, 600)
+            self.sonraki_kontrol = time.time() + en_kisa + pay
+            benzersiz = sorted(set(sureler))
+            self.log(f"⏱️ Kıta süreleri: {', '.join(f'{s_ // 60} dk' for s_ in benzersiz)}. İlk dönecek kıta için "
+                     f"{time.strftime('%H:%M', time.localtime(self.sonraki_kontrol))}'de tekrar bakılacak "
+                     f"(+{pay // 60} dk pay).", "BİLGİ")
+            return self.sonraki_kontrol
+        except Exception as e:
+            self.log(f"Kıta süreleri okunurken hata: {e}", "UYARI")
+            return None
+
     def _carpi_kapat(self):
         """Açık menüyü çarpı ile kapatır."""
-        carpi = self.goz.ekranda_resim_bul("carpi_butonu.png", threshold=0.65)
+        # Çarpı yoksa hiçbir yere basma: eski (1150,65) yedeği şehirde kaynak çubuğuna denk gelip
+        # "Kaynakları Yenile" (eşya kullanma) penceresini açıyordu.
+        carpi = kapatma_butonu_bul(self.goz, threshold=0.7)
         if carpi:
             self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
-        else:
-            self.eller.insansi_tikla(merkez_x=1150, merkez_y=65, genislik=30, yukseklik=30)
-        rastgele_bekle(1.0, 1.5)
+            rastgele_bekle(1.0, 1.5)
 
     def _sehre_don_garanti(self):
         """Şehre dönüşü garanti eder."""
@@ -321,12 +407,14 @@ class KaynakToplayici:
 
         # 0. ADIM: Kaç kıta dışarıda? (Sağ üstteki "3/5" yazısı)
         bos_kita = None
+        toplam = None
         kita_durumu = self.goz.kita_sayisi_oku()
         if kita_durumu:
             disarida, toplam = kita_durumu
             bos_kita = toplam - disarida
             if bos_kita <= 0:
                 self.log(f"Tüm kıtalar dışarıda ({disarida}/{toplam}), haritaya çıkılmıyor.", "BİLGİ")
+                self.toplama_surelerini_oku(kita_durumu)
                 return "DOLU"
             self.log(f"Dışarıda {disarida}/{toplam} kıta var, {bos_kita} kıta gönderilecek.", "BİLGİ")
         else:
@@ -344,6 +432,19 @@ class KaynakToplayici:
                 else:
                     self.eller.insansi_tikla(merkez_x=80, merkez_y=980, genislik=50, yukseklik=50) 
                 rastgele_bekle(2.5, 3.5)
+                # Geçişi doğrula: hâlâ şehirdeysek (ya da bir pencere açıldıysa) haritada sanıp kör basma
+                for deneme in range(4):
+                    if not self.goz.sehirde_miyim() and not kapatma_butonu_bul(self.goz, threshold=0.7):
+                        break
+                    if deneme == 1 and self.goz.sehirde_miyim():
+                        # Şehirde bir bina seçiliyken ilk dokunuş yalnızca seçimi kaldırıyor: bir kez daha bas
+                        self.log("Haritaya geçilemedi, harita butonuna tekrar basılıyor...", "EYLEM")
+                        self.eller.insansi_tikla(merkez_x=80, merkez_y=980, genislik=40, yukseklik=40)
+                    rastgele_bekle(1.2, 1.6)
+                else:
+                    self.log("Haritaya geçilemedi (hâlâ şehirde ya da açık pencere var), toplama iptal.", "UYARI")
+                    self._sehre_don_garanti()
+                    return False
 
         gonderilen_kita = 0
         max_kita = bos_kita if bos_kita else 5  # Okunamadıysa güvenlik sınırı: sonsuz döngüye girmemek için
@@ -353,7 +454,11 @@ class KaynakToplayici:
                 break
 
             # 2. ADIM: Arama menüsünü aç
-            hedef_x, hedef_y = self._arama_menusu_ac()
+            arama = self._arama_menusu_ac()
+            if not arama:
+                self._carpi_kapat()
+                break
+            hedef_x, hedef_y = arama
 
             # 3. ADIM: Seviyeyi oku ve max_level'e ayarla (her kıtada; zaten doğruysa tıklamaz)
             self._seviye_ayarla(hedef_x, hedef_y)
@@ -374,7 +479,10 @@ class KaynakToplayici:
                     # Ara'dan sonra panel kapandıysa (kamera kaydı ama Topla görülmedi) yeniden aç
                     if not self.goz.ekranda_resim_bul("rss_eksi_butonu.png", threshold=0.85, force=True):
                         self.log("Arama paneli kapanmış, yeniden açılıyor...", "UYARI")
-                        hedef_x, hedef_y = self._arama_menusu_ac()
+                        arama = self._arama_menusu_ac()
+                        if not arama:
+                            break
+                        hedef_x, hedef_y = arama
                     # Panel artık bu seviyede, sonraki kıtada _seviye_ayarla geri yükseltir
                     self._seviye_ayarla(hedef_x, hedef_y, hedef_seviye=guncel_seviye)
 
@@ -447,6 +555,11 @@ class KaynakToplayici:
         # SON ADIM: Şehre dön
         self.log(f"Toplam {gonderilen_kita} kıta gönderildi. Şehre dönülüyor...", "BİLGİ")
         self._sehre_don_garanti()
+        rastgele_bekle(1.0, 1.5)  # Şehir ve kıta paneli yüklensin
+        son_durum = self.goz.kita_sayisi_oku()
+        if not son_durum and toplam and gonderilen_kita >= max_kita:
+            son_durum = (toplam, toplam)  # Boştaki kıtaların hepsi gönderildi: hepsi dışarıda
+        self.toplama_surelerini_oku(son_durum)
 
         if gonderilen_kita > 0:
             return True

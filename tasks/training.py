@@ -64,8 +64,16 @@ class EgitimGorevi:
         ]
 
         # 2. Birden fazla tamamlanan asker olabileceği için döngüye alıyoruz
+        tur = 0
         while True:
             if self.stop_kontrol(): break
+            tur += 1
+            if tur > 6:
+                self.log("Eğitim döngüsü 6 turu aştı, aynı askerde takılmış olabilir; çıkılıyor.", "UYARI")
+                kapat_koord = self.fresh_bul("kapat_butonu.png", threshold=0.7)
+                if kapat_koord:
+                    self.eller.insansi_tikla(merkez_x=kapat_koord["x"], merkez_y=kapat_koord["y"])
+                break
 
             # --- Tamamlanan askeri bul ---
             bulunan_koordinat = None
@@ -117,15 +125,31 @@ class EgitimGorevi:
             if self.stop_kontrol(): break
 
             # --- Asker tipi butonunu bul ve tıkla ---
+            # Bina menüsü bazen geç açılır ya da ilk dokunuş sadece askerleri toplar / seçimi kaldırır:
+            # buton çıkmazsa binaya tekrar dokunup birkaç kez daha bak.
             buton_koordinat = None
             buton_resim = None
-            for btn_resim in tum_butonlar:
-                if self.stop_kontrol(): break
-                koordinat = self.fresh_bul(btn_resim, threshold=0.7)
-                if koordinat:
-                    buton_koordinat = koordinat
-                    buton_resim = btn_resim
+            for bina_denemesi in range(3):
+                for btn_resim in tum_butonlar:
+                    if self.stop_kontrol(): break
+                    koordinat = self.fresh_bul(btn_resim, threshold=0.7)
+                    if koordinat:
+                        buton_koordinat = koordinat
+                        buton_resim = btn_resim
+                        break
+                if buton_koordinat or self.stop_kontrol():
                     break
+                self.log(f"Bina menüsü görünmedi, binaya tekrar dokunuluyor ({bina_denemesi + 1}/3)...", "EYLEM")
+                self.eller.insansi_tikla(merkez_x=merkez_x, merkez_y=merkez_y, genislik=60, yukseklik=60)
+                rastgele_bekle(2.0, 2.5)
+            if not buton_koordinat:
+                try:
+                    import cv2, os, time as _t
+                    ekran = self.goz.ekran_goruntusu_al(force=True)
+                    if ekran is not None:
+                        cv2.imwrite(os.path.join("gozetim", f"egitim_buton_yok_{_t.strftime('%H%M%S')}.png"), ekran)
+                except Exception:
+                    pass
 
             if buton_koordinat:
                 self.log(f"Asker tipi butonu bulundu ({buton_resim}), tıklanıyor...", "EYLEM")
@@ -143,7 +167,14 @@ class EgitimGorevi:
                                              genislik=egit_koordinat.get("w", 0),
                                              yukseklik=egit_koordinat.get("h", 0))
                     rastgele_bekle(1.0, 1.5)
-                    self.log("Eğitim başarıyla başlatıldı!", "BAŞARILI")
+                    self._kaynak_eksikse_tamamla()
+                    carpi = self.fresh_bul("carpi_butonu.png", threshold=0.8)
+                    if carpi:
+                        self.log("Eğitim penceresi kapanmadı (kaynak yetersiz olabilir), kapatılıyor.", "UYARI")
+                        self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
+                        rastgele_bekle(1.0, 1.5)
+                    else:
+                        self.log("Eğitim başarıyla başlatıldı!", "BAŞARILI")
                 else:
                     self.log("Eğit butonu bulunamadı! Eğitim zaten devam ediyor olabilir.", "UYARI")
             else:
@@ -168,6 +199,22 @@ class EgitimGorevi:
             rastgele_bekle(1.5, 2.0)
 
         self.log("--- ASKER EĞİTİM PROTOKOLÜ TAMAMLANDI ---")
+
+    def _kaynak_eksikse_tamamla(self):
+        """EĞİT'e basıldıktan sonra 'Yeterli kaynağın yok' çıktıysa kaynağı tamamlar (Hızlı Yenile /
+        çantadaki paketler) ve EĞİT'e tekrar basar."""
+        from utils.kaynak_paketi import kaynak_eksikse_tamamla
+
+        def egit_tekrar():
+            egit = self.fresh_bul("egit_butonu_2.png", threshold=0.8) or self.fresh_bul("egit_buton.png", threshold=0.7)
+            if not egit:
+                return False
+            self.log("Kaynak tamamlandı, EĞİT'e tekrar basılıyor...", "EYLEM")
+            self.eller.insansi_tikla(merkez_x=egit["x"], merkez_y=egit["y"],
+                                     genislik=egit.get("w", 0), yukseklik=egit.get("h", 0))
+            return True
+
+        return kaynak_eksikse_tamamla(self.goz, self.eller, self.log, egit_tekrar)
 
     def egitim_surelerini_oku(self):
         """
@@ -263,6 +310,11 @@ class EgitimGorevi:
             "egit_ikon_kisla2.png",
             "egit_ikon_okculuk2.png",
             "egit_ikon_ahir2.png",
+            # Ana akıştaki bina menüsü butonları (ör. eiennn'de kuşatma simgesi mancınık, egit_ikon_kusatma tutmuyor)
+            "kilic_buton.png",
+            "yay_buton.png",
+            "suvari_buton.png",
+            "kocbasi_buton.png",
         ]
         denenen_satirlar = []  # Başarısız olan satırları tekrar denememek için (y koordinatı)
         egitilen = 0
@@ -337,6 +389,7 @@ class EgitimGorevi:
                                          genislik=egit_koordinat.get("w", 0),
                                          yukseklik=egit_koordinat.get("h", 0))
                 rastgele_bekle(1.5, 2.0)
+                self._kaynak_eksikse_tamamla()
 
             # Eğitim penceresi hala açıksa eğitim başlamamıştır (kaynak yetersiz vb.) -> kapat
             carpi = self.fresh_bul("carpi_butonu.png", threshold=0.8)
@@ -345,6 +398,12 @@ class EgitimGorevi:
                     self.log("EĞİT'e basıldı ama pencere kapanmadı (kaynak yetersiz olabilir), kapatılıyor.", "UYARI")
                 else:
                     self.log("EĞİT butonu bulunamadı, pencere kapatılıyor.", "UYARI")
+                    try:
+                        import cv2, os, time as _t
+                        cv2.imwrite(os.path.join("gozetim", f"egitim_buton_yok_{_t.strftime('%H%M%S')}.png"),
+                                    self.goz.ekran_goruntusu_al(force=True))
+                    except Exception:
+                        pass
                 self.eller.insansi_tikla(merkez_x=carpi["x"], merkez_y=carpi["y"])
                 rastgele_bekle(1.0, 1.5)
             elif egit_koordinat:

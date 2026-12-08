@@ -50,6 +50,11 @@ def sehre_don_garanti(eller, goz, log_cb):
             eller.insansi_tikla(merkez_x=geri["x"], merkez_y=geri["y"])
             rastgele_bekle(1.5, 2.0)
         else:
+            # Açılmakta olan bir pencere ilk bakışta kaçabiliyor; çoğu pencere sol alttaki harita butonunu
+            # örtmediği için "şehirdeyiz" de yanıltır. Kısa bekleyip çarpıya bir kez daha bak.
+            rastgele_bekle(0.8, 1.2)
+            if kapatma_butonu_bul(goz, threshold=0.7):
+                continue
             break
 
     # 2. Zaten şehirde miyiz kontrolü

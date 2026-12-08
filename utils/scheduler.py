@@ -59,6 +59,10 @@ class OyunZamanlayici:
         saat = time.localtime().tm_hour
         return 18 <= saat <= 23
 
+    def mola_zamani_geldi_mi(self):
+        """Mola başlatmadan, seans süresinin dolup dolmadığını söyler (moladaysa False)."""
+        return not self.mola_veriliyor_mu and (time.time() - self.seans_baslangici) >= self.hedef_seans_suresi
+
     def mola_kontrol(self):
         """
         Anti-Cheat: Gerçekçi oturum yönetimi.

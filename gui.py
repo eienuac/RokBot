@@ -447,6 +447,8 @@ class BotApp(ctk.CTk):
             log_yaz("Port girilmedi!", "HATA"); return
 
         bina_koord = self._bina_koord_yukle(port)
+        # Resimden seçme için: bot motoru, ekran görüntüsü önbelleği ve aktif karakter
+        secim = {"motor": None, "ekran": None, "karakter": None}
         
         # Koordinat Listesi Penceresi (Genişletilmiş, referans resimli)
         pencere = ctk.CTkToplevel(self)
@@ -463,7 +465,9 @@ class BotApp(ctk.CTk):
         left_fr = ctk.CTkFrame(main_fr, width=400)
         left_fr.pack(side="left", fill="y", padx=(0, 10))
 
-        ctk.CTkLabel(left_fr, text="Bina Koordinatları", font=ctk.CTkFont(size=16, weight="bold")).pack(pady=10)
+        ctk.CTkLabel(left_fr, text="Bina Koordinatları", font=ctk.CTkFont(size=16, weight="bold")).pack(pady=(10, 0))
+        karakter_lbl = ctk.CTkLabel(left_fr, text="Karakter tespit ediliyor...", text_color="gray")
+        karakter_lbl.pack(pady=(0, 6))
         
         sf = ctk.CTkScrollableFrame(left_fr, width=350, height=500)
         sf.pack(fill="both", expand=True, padx=5, pady=5)
@@ -488,6 +492,8 @@ class BotApp(ctk.CTk):
             ey = ctk.CTkEntry(fr, width=70)
             ey.insert(0, str(xy[1]))
             ey.pack(side="left", padx=5)
+            ctk.CTkButton(fr, text="📍", width=34, fg_color="#2980b9",
+                          command=lambda b=bina_adi: resimden_al(b)).pack(side="left", padx=3)
             
             entries[bina_adi] = (ex, ey)
 
@@ -499,11 +505,117 @@ class BotApp(ctk.CTk):
                     y = int(ey.get())
                     yeni_koord[b_adi] = [x, y]
                 
-                self._bina_koord_kaydet(port, yeni_koord)
-                log_yaz(f"Koordinatlar manuel kaydedildi (Port {port})", "BAŞARILI")
+                if secim["karakter"]:
+                    self._karakter_koord_kaydet(port, secim["karakter"], yeni_koord)
+                    log_yaz(f"Koordinatlar '{secim['karakter']}' karakteri için kaydedildi (Port {port})", "BAŞARILI")
+                else:
+                    self._bina_koord_kaydet(port, yeni_koord)
+                    log_yaz(f"Koordinatlar manuel kaydedildi (Port {port})", "BAŞARILI")
                 pencere.destroy()
             except ValueError:
                 log_yaz("Lütfen sadece sayısal değerler girin!", "HATA")
+
+
+        # ─── Resimden koordinat seçme ───
+        def girisleri_doldur(koordlar):
+            for b_adi, (ex, ey) in entries.items():
+                if b_adi in koordlar and any(koordlar[b_adi]):
+                    ex.delete(0, "end"); ex.insert(0, str(koordlar[b_adi][0]))
+                    ey.delete(0, "end"); ey.insert(0, str(koordlar[b_adi][1]))
+
+        def karakter_tespit():
+            try:
+                from tasks.character_switch import KarakterGorevi
+                motor = BotMotoru(self._ayarlari_topla(idx))
+                secim["motor"] = motor
+                aktif, _ = KarakterGorevi(port=motor.port, goz=motor.goz, eller=motor.eller).pp_ile_karakter_bul(
+                    ekran=motor.goz.ekran_goruntusu_al(force=True))
+                secim["karakter"] = aktif
+            except Exception as e:
+                log_yaz(f"Bina Editörü: karakter tespit edilemedi: {e}", "UYARI")
+
+            def bitti():
+                if not pencere.winfo_exists():
+                    return
+                if secim["karakter"]:
+                    karakter_lbl.configure(text=f"Karakter: {secim['karakter']} (kayıt bu karaktere)", text_color="#2ecc71")
+                    girisleri_doldur(self._karakter_koord_yukle(port, secim["karakter"]))
+                else:
+                    karakter_lbl.configure(text="Karakter bulunamadı (kayıt porta)", text_color="orange")
+            self.after(0, bitti)
+
+        threading.Thread(target=karakter_tespit, daemon=True).start()
+
+        def ekran_al(sonra):
+            """Kamerayı yükseltmedeki konuma sabitleyip ekran görüntüsü alır (arka planda)."""
+            def calis():
+                ekran = None
+                try:
+                    from tasks.build import BinaGorevi
+                    motor = secim["motor"] or BotMotoru(self._ayarlari_topla(idx))
+                    secim["motor"] = motor
+                    log_yaz("Bina Editörü: kamera sabitleniyor, ekran görüntüsü alınıyor...", "SİSTEM")
+                    BinaGorevi(motor.port, karakter_adi=secim["karakter"], goz=motor.goz, eller=motor.eller).kamera_sabitle()
+                    ekran = motor.goz.ekran_goruntusu_al(force=True)
+                except Exception as e:
+                    log_yaz(f"Bina Editörü: ekran görüntüsü alınamadı: {e}", "HATA")
+                secim["ekran"] = ekran
+                self.after(0, lambda: sonra() if ekran is not None and pencere.winfo_exists() else None)
+            threading.Thread(target=calis, daemon=True).start()
+
+        def resimden_al(b_adi, yenile=False):
+            if secim["ekran"] is None or yenile:
+                ekran_al(lambda: resimden_al(b_adi))
+                return
+            secici_ac(b_adi)
+
+        def secici_ac(b_adi):
+            import cv2
+            from PIL import Image, ImageDraw, ImageTk
+            import tkinter as tk
+            OLCEK = 1.5  # 1920x1080 -> 1280x720
+            img = Image.fromarray(cv2.cvtColor(secim["ekran"], cv2.COLOR_BGR2RGB)).resize((1280, 720))
+            ciz = ImageDraw.Draw(img)
+            # Mevcut noktaları göster (seçilen bina kırmızı)
+            for diger, (ex, ey) in entries.items():
+                try:
+                    x, y = int(ex.get()) / OLCEK, int(ey.get()) / OLCEK
+                except ValueError:
+                    continue
+                if not (x or y):
+                    continue
+                renk = "red" if diger == b_adi else "yellow"
+                ciz.ellipse((x - 6, y - 6, x + 6, y + 6), outline=renk, width=3)
+                ciz.text((x + 9, y - 8), diger, fill=renk)
+
+            sec = ctk.CTkToplevel(pencere)
+            sec.title(f"{BINA_ISIMLERI.get(b_adi, b_adi)} — binanın üstüne tıkla (ikonların dışına)")
+            sec.geometry("1290x790")
+            sec.resizable(False, False)
+            ust = ctk.CTkFrame(sec, fg_color="transparent")
+            ust.pack(fill="x", padx=5, pady=4)
+            ctk.CTkLabel(ust, text=f"{BINA_ISIMLERI.get(b_adi, b_adi)}: binanın ikon/balon olmayan bir yerine tıkla. "
+                                   "Sarı: diğer binalar, kırmızı: bu binanın şu anki noktası.").pack(side="left")
+            ctk.CTkButton(ust, text="🔄 Yeni görüntü", width=120,
+                          command=lambda: (sec.destroy(), resimden_al(b_adi, yenile=True))).pack(side="right")
+            foto = ImageTk.PhotoImage(img)
+            lbl = tk.Label(sec, image=foto, cursor="crosshair", bd=0)
+            lbl.image = foto
+            lbl.pack()
+
+            def tikla(olay):
+                x, y = int(olay.x * OLCEK), int(olay.y * OLCEK)
+                ex, ey = entries[b_adi]
+                ex.delete(0, "end"); ex.insert(0, str(x))
+                ey.delete(0, "end"); ey.insert(0, str(y))
+                log_yaz(f"Bina Editörü: {b_adi} -> ({x}, {y})", "BİLGİ")
+                sec.grab_release()
+                sec.destroy()
+                pencere.grab_set()
+            lbl.bind("<Button-1>", tikla)
+            sec.protocol("WM_DELETE_WINDOW", lambda: (sec.grab_release(), sec.destroy(), pencere.grab_set()))
+            sec.after(100, sec.grab_set)
+            sec.focus_force()
 
         bf = ctk.CTkFrame(left_fr, fg_color="transparent")
         bf.pack(fill="x", side="bottom", pady=15)
@@ -534,6 +646,25 @@ class BotApp(ctk.CTk):
                 ctk.CTkLabel(right_fr, text=f"Görsel yüklenemedi: {e}", text_color="red").pack(expand=True)
         else:
             ctk.CTkLabel(right_fr, text="referans_koy.jpg bulunamadı.\n(Lütfen resmi ana dizine ekleyin)", text_color="red").pack(expand=True)
+
+    def _karakter_koord_yukle(self, port, karakter):
+        dosya = f"char_state_{port}_{karakter}.json"
+        try:
+            with open(dosya, 'r', encoding='utf-8') as f:
+                return json.load(f).get("bina_koordinatlari") or {}
+        except Exception:
+            return {}
+
+    def _karakter_koord_kaydet(self, port, karakter, veri):
+        """Koordinatları karakterin state dosyasına yazar (diğer alanlara dokunmaz)."""
+        dosya = f"char_state_{port}_{karakter}.json"
+        durum = {}
+        if os.path.exists(dosya):
+            with open(dosya, 'r', encoding='utf-8') as f:
+                durum = json.load(f)
+        durum["bina_koordinatlari"] = veri
+        with open(dosya, 'w', encoding='utf-8') as f:
+            json.dump(durum, f, indent=2, ensure_ascii=False)
 
     def _bina_koord_dosyasi(self, port):
         return f"bina_koord_{port}.json"

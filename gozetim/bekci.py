@@ -187,6 +187,24 @@ def main():
     son_ekran_kontrol = 0
     takilma_basi = None
 
+    # Bekçi, bot uyurken/moladayken yeniden başlatılırsa: son anlamlı satırdan uyku durumunu devral
+    # (yoksa uzun moladaki sessizliği "donma" sanıp alarm verir)
+    if "--bastan" not in sys.argv:
+        try:
+            with open(LOG, encoding="utf-8", errors="replace") as g:
+                g.seek(max(0, os.path.getsize(LOG) - 20000))
+                for eski in reversed(g.read().splitlines()):
+                    em = SATIR.match(eski)
+                    if not em or em.group(2) == "GİZLİ" or re.search(r"Mola zamanı|ara veriliyor", em.group(3)):
+                        continue
+                    if uyku_mesaji_mi(em.group(3)):
+                        uykuda = True
+                        izin_verilen_sessizlik = beklenen_sessizlik(em.group(3))
+                        son_log_zamani = os.path.getmtime(LOG)
+                    break
+        except Exception:
+            pass
+
     while True:
         satir = f.readline()
         if not satir:
@@ -243,7 +261,8 @@ def main():
             continue
         tur, mesaj = m.group(2), m.group(3)
         # GİZLİ satırlar (örn. uykuya geçerken "Persistent Shell kapatıldı") uyku bilgisini bozmasın
-        if tur != "GİZLİ":
+        # Mola mesajının hemen ardından gelen "💤 Mola zamanı, ... ara veriliyor" satırı da mola süresini sıfırlamasın
+        if tur != "GİZLİ" and not (uykuda and re.search(r"Mola zamanı|ara veriliyor", mesaj)):
             izin_verilen_sessizlik = beklenen_sessizlik(mesaj)
             uykuda = uyku_mesaji_mi(mesaj)
 

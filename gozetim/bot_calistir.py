@@ -44,7 +44,19 @@ def dur_izle(stop_event):
         time.sleep(3)
 
 
+def ekrani_acik_tut():
+    """Bot çalıştığı sürece ekranın kapanmasını, uyku modunu ve boşta kalma kilidini engeller.
+    Bilgisayar kilitlenirse Windows LDPlayer penceresini çizmez, bot donmuş kareye göre hareket eder."""
+    try:
+        import ctypes
+        ES_CONTINUOUS, ES_SYSTEM_REQUIRED, ES_DISPLAY_REQUIRED = 0x80000000, 0x00000001, 0x00000002
+        ctypes.windll.kernel32.SetThreadExecutionState(ES_CONTINUOUS | ES_SYSTEM_REQUIRED | ES_DISPLAY_REQUIRED)
+    except Exception:
+        pass
+
+
 def main():
+    ekrani_acik_tut()
     port = sys.argv[1] if len(sys.argv) > 1 else "5555"
     hesap = hesap_bul(port)
     if not hesap:

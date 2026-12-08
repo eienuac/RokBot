@@ -1,10 +1,10 @@
 {
   "moduller": {
     "rss_aktif": true,
-    "egitim_aktif": false,
+    "egitim_aktif": true,
     "bina_aktif": false,
-    "karakter_dongusu": false,
-    "yorgunluk_aktif": false,
+    "karakter_dongusu": true,
+    "yorgunluk_aktif": true,
     "kesif_aktif": false,
     "hastane_aktif": false,
     "gorev_aktif": false,
@@ -185,32 +185,35 @@
     "zaman": "2026-06-22 01:34:27"
   },
   "seviyeler": {
-    "Belediye_Binasi": 12,
+    "Belediye_Binasi": 17,
     "Duvar": 12,
-    "Taverna": 12,
+    "Taverna": 17,
     "Tas_Ocagi": 12,
-    "Hastane": 4,
-    "Kisla": 8,
+    "Hastane": 16,
+    "Kisla": 16,
     "Ciftlik": 8,
-    "Kesif_Kampi": 6,
+    "Kesif_Kampi": 17,
     "Depo": 11,
     "Akademi": 11,
     "Okculuk_Alani": 11,
     "Kereste_Fabrikasi": 12,
-    "Altin_Madeni": 1,
+    "Altin_Madeni": 4,
     "Ittifak_Merkezi": 8,
-    "Ticaret_Merkezi": 1,
+    "Ticaret_Merkezi": 17,
     "Kusatma_Atolyesi": 4,
-    "Ahir": 10
+    "Ahir": 14
   },
   "cooldownlar": {
-    "rss_dk": 15,
-    "egitim_dk": 5,
+    "rss_dk": 90,
+    "egitim_dk": 30,
     "bina_dk": 4,
-    "karakter_dk": 3,
+    "karakter_dk": 20,
     "mola_dk": 5,
     "gorev_dk": 3,
     "hastane_dk": 3
   },
-  "barbar_level": 11
+  "barbar_level": 25,
+  "egitim_sonraki_kontrol": 1796779640.278256,
+  "rss_sonraki_kontrol": 1796774283.7081892,
+  "rapor_son_okuma": 1796773679.6291525
 }
