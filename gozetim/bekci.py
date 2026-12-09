@@ -50,6 +50,7 @@ SORUN_EKRAN = SORUN_EKRAN_YOLU
 ZARARSIZ = [
     "atlanıyor", "Mavi buton yok", "Yükseltme oku yok", "Tüm inşaatçılar meşgul",
     "boşta ordu yok", "Kuyruklardaki hiçbir bina",
+    "tamamlandı. Sonraki:",  # her görevin bitişinde yazılan normal satır ("Kaynak Toplama tamamlandı. Sonraki: 4 dk sonra.")
 ]
 
 # Botun kendisinin "takıldım" dediği uyarılar: tekrar beklemeden hemen haber ver
