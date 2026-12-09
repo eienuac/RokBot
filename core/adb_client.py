@@ -1,3 +1,4 @@
+import math
 import random
 import subprocess
 import os
@@ -51,10 +52,15 @@ class EmulatorBaglantisi:
             return None
         return self.OYUN_PAKETI in cikti
 
+    OYUN_AKTIVITESI = "com.harry.engine.MainActivity"
+
     def oyunu_ac(self):
-        """Oyunu başlatır (açıksa öne getirir)."""
+        """Oyunu başlatır (açıksa öne getirir): ana ekrandaki simgeye basılmış gibi başlatma niyeti.
+        (monkey kullanılmıyor: çalıştığı sürece Android uygulamalara "test aracı çalışıyor" der.)"""
         try:
-            self.adb_kabuk(f"monkey -p {self.OYUN_PAKETI} -c android.intent.category.LAUNCHER 1", zaman_asimi=20)
+            self.adb_kabuk(
+                f"am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "
+                f"-f 0x10200000 -n {self.OYUN_PAKETI}/{self.OYUN_AKTIVITESI}", zaman_asimi=20)
             return True
         except Exception:
             return False
@@ -107,9 +113,8 @@ class EmulatorBaglantisi:
             sapma_x = int(merkez_x + random.gauss(0, 12))
             sapma_y = int(merkez_y + random.gauss(0, 12))
 
-        # İnsansı odaklanma süresi (%50 ihtimalle kısa bir duraksama, tepki süresi simülasyonu)
-        if random.random() < 0.5:
-            time.sleep(log_normal_suresi(0.15, 0.45))
+        # İmleci hedefe götürme süresi (Fitts yasası): uzak ve küçük hedef daha uzun sürer
+        time.sleep(self._hedefe_gitme_suresi(sapma_x, sapma_y, genislik, yukseklik, hizli_mod))
 
         # sendevent altyapısı (InputManager üzerinden)
         self.input_manager.human_tap(sapma_x, sapma_y, variance=0, hold_time_ms=basili_tut_ms)
@@ -120,10 +125,37 @@ class EmulatorBaglantisi:
         else:
             time.sleep(log_normal_suresi(0.3, 2.0))
 
+    def _hedefe_gitme_suresi(self, x, y, genislik, yukseklik, hizli_mod):
+        """Fitts yasası: MT = a + b*log2(D/W + 1). D: imlecin (son dokunuşun) hedefe uzaklığı,
+        W: hedefin genişliği. Fare için a~0.08 sn, b~0.10 sn/bit; üzerine doğal oynama.
+        Ara sıra hedefi ekranda arama payı eklenir (hızlı modda yok: aynı düğmeye art arda basılıyor)."""
+        im = self.input_manager
+        if im.last_x is None:
+            uzaklik = random.uniform(300, 900)
+        else:
+            uzaklik = math.hypot(x - im.last_x, y - im.last_y)
+        hedef = max(12, min(genislik or 40, yukseklik or 40))
+        sure = 0.08 + 0.10 * math.log2(uzaklik / hedef + 1)
+        sure *= random.lognormvariate(0, 0.25)
+        if not hizli_mod and random.random() < 0.20:
+            sure += log_normal_suresi(0.2, 0.8)
+        return min(2.5, max(0.05, sure))
+
     def insansi_kaydir(self, x1, y1, x2, y2, duration_ms=None):
         """
-        Ekranı sabit bir hızla değil, rastgele bir süreyle (300ms-850ms) kaydırır.
+        Kaydırır. Çağıran hep aynı noktaları verse de her seferinde farklı yerden başlanır:
+        iki uç birlikte rastgele kaydırılır (mesafe ve yön korunur), uzunluk ve açı da hafifçe oynar.
         """
+        dx, dy = x2 - x1, y2 - y1
+        uzunluk = math.hypot(dx, dy)
+        ox = max(-25.0, min(25.0, random.gauss(0, 10)))
+        oy = max(-25.0, min(25.0, random.gauss(0, 10)))
+        ex = max(-20.0, min(20.0, random.gauss(0, 0.015 * uzunluk)))
+        ey = max(-20.0, min(20.0, random.gauss(0, 0.015 * uzunluk)))
+        def sinir(x, y):
+            return int(round(min(1910, max(10, x)))), int(round(min(1070, max(10, y))))
+        x1, y1 = sinir(x1 + ox, y1 + oy)
+        x2, y2 = sinir(x2 + ox + ex, y2 + oy + ey)
         self.input_manager.human_swipe(x1, y1, x2, y2, duration_ms=duration_ms)
         # Kaydırma sonrası insani bekleme
         time.sleep(log_normal_suresi(0.8, 1.5))

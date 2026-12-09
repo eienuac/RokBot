@@ -233,7 +233,7 @@ class BotMotoru:
         self.eller.oyunu_ac()
         baslangic = time.time()
         while time.time() - baslangic < max_bekleme_sn:
-            time.sleep(4)
+            time.sleep(4 * random.uniform(0.85, 1.2))
             if self.eller.oyun_on_planda_mi() is False:
                 self.eller.oyunu_ac()  # Açılış sırasında başka uygulama öne geçtiyse tekrar dene
                 continue
@@ -269,7 +269,7 @@ class BotMotoru:
             devam = self.goz.ekranda_resim_bul("danisman_devam_ok.png", threshold=0.9, force=True)
             if devam:
                 self.eller.insansi_tikla(merkez_x=devam["x"], merkez_y=devam["y"], genislik=20, yukseklik=20)
-            time.sleep(3)
+            time.sleep(3 * random.uniform(0.85, 1.2))
         self.log("Kurtarma Protokolü: Yeniden bağlandıktan sonra şehir doğrulanamadı.", "HATA")
         return False
 
@@ -306,7 +306,7 @@ class BotMotoru:
             self.log("Kurtarma Protokolü: Harita/Şehir butonu bulunamadı. MENÜDE varsayılıyor...", "UYARI")
             self.log("Güvenlik amacıyla önce boşluğa tıklanıyor...", "EYLEM")
             self.eller.insansi_tikla(random.randint(50, 150), random.randint(150, 250))
-            time.sleep(1.0)
+            time.sleep(1.0 * random.uniform(0.85, 1.2))
             
             self.log("Sol alt varsayılan butona tıklanıyor (X:85, Y:995)...", "EYLEM")
             self.eller.insansi_tikla(merkez_x=85, merkez_y=995, genislik=40, yukseklik=40)
@@ -327,7 +327,7 @@ class BotMotoru:
                 if hayir:
                     self.log(f"Onay penceresi açık kalmış, HAYIR'a basılıyor (Adım {i+1})...", "EYLEM")
                     self.eller.insansi_tikla(hayir["x"], hayir["y"])
-                    time.sleep(1.5)
+                    time.sleep(1.5 * random.uniform(0.85, 1.2))
                     continue
                 # force=True: Önceki adımlarda bulunamayan butonlar 25sn soğumaya girer, kurtarma sırasında bunu atla
                 # Çarpı, kapat ve templates/kapatma/ klasöründeki tüm X'ler (teklif pencereleri vb.)
@@ -336,18 +336,18 @@ class BotMotoru:
                 if carpi:
                     self.log(f"Çarpı/Kapat bulundu, basılıyor (Adım {i+1})...", "EYLEM")
                     self.eller.insansi_tikla(carpi["x"], carpi["y"])
-                    time.sleep(1.5)
+                    time.sleep(1.5 * random.uniform(0.85, 1.2))
                 else:
                     geri = self.goz.ekranda_resim_bul("geri_butonu.png", threshold=0.7, force=True)
                     if geri:
                         self.log(f"Geri butonu bulundu, basılıyor (Adım {i+1})...", "EYLEM")
                         self.eller.insansi_tikla(geri["x"], geri["y"])
-                        time.sleep(1.5)
+                        time.sleep(1.5 * random.uniform(0.85, 1.2))
                     else:
                         self.log("Açık menü de bulunamadı. Boşluğa tıklanıyor...", "EYLEM")
                         import random
                         self.eller.insansi_tikla(random.randint(300, 800), random.randint(300, 600), genislik=100, yukseklik=100)
-                        time.sleep(1.2)
+                        time.sleep(1.2 * random.uniform(0.85, 1.2))
                 
                 # Her tıklama sonrası şehir ekranına (veya haritaya) dönüp dönmediğimizi kontrol et
                 if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
@@ -357,7 +357,7 @@ class BotMotoru:
                 if harita_btn is not None:
                     self.log("Kurtarma Protokolü: Menüden çıkınca haritaya düşüldü, şehre dönülüyor...", "UYARI")
                     self.eller.insansi_tikla(harita_btn["x"], harita_btn["y"])
-                    time.sleep(2.5)
+                    time.sleep(2.5 * random.uniform(0.85, 1.2))
                     if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
                         self.log("Kurtarma Protokolü: Harita üzerinden şehre dönüldü.", "BAŞARILI")
                         return
@@ -634,7 +634,7 @@ class BotMotoru:
                                                 else:
                                                     self.eller.insansi_tikla(merkez_x=85, merkez_y=995, genislik=40, yukseklik=40)
                                                 import time
-                                                time.sleep(2.5)
+                                                time.sleep(2.5 * random.uniform(0.85, 1.2))
                                             else:
                                                 self.log("Zaten haritadayız, geçişe gerek yok.", "BİLGİ")
 

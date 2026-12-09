@@ -122,7 +122,7 @@ class KaynakToplayici:
         eksi, arti = self.eksi_koord, self.arti_koord
         for deneme in range(4):  # Panel açılırken / harita yüklenirken OCR boş dönebilir, birkaç kez dene
             if deneme > 0:
-                time.sleep(0.6)
+                time.sleep(0.6 * random.uniform(0.85, 1.2))
             self.goz.ekran_goruntusu_al(force=True)  # OCR eski (önbellekteki) ekranı okumasın
             # lang='eng': Türkçe model "6" rakamını sık sık "b" okuyor (canlı testte 4/4), İngilizce okumuyor
             metin = self.goz.bolgesel_yazi_oku(eksi[0] - 30, eksi[1] - 62, arti[0] + 30, eksi[1] - 20, lang='eng') or ""
@@ -168,7 +168,7 @@ class KaynakToplayici:
             fark = hedef - mevcut
             self.log(f"Panel Seviye {mevcut}, hedef {hedef}: {'+' if fark > 0 else '-'}{abs(fark)} basılıyor...", "EYLEM")
             self._butona_bas(self.arti_koord if fark > 0 else self.eksi_koord, abs(fark))
-            time.sleep(0.4)  # Panel güncellensin
+            time.sleep(0.4 * random.uniform(0.85, 1.2))  # Panel güncellensin
         else:
             self.log(f"3 denemede Seviye {hedef} doğrulanamadı!", "UYARI")
 
@@ -221,7 +221,7 @@ class KaynakToplayici:
             yeni_kitalar = self.goz.ekranda_resim_bul("yeni_kitalar_butonu.png", threshold=0.65, force=True)
             if yeni_kitalar:
                 break
-            time.sleep(0.6)
+            time.sleep(0.6 * random.uniform(0.85, 1.2))
 
         # Eğer "Yeni Kıtalar" yoksa ama ordu ekranı zaten açıksa (İntikal et varsa)
         if not yeni_kitalar:
@@ -255,7 +255,7 @@ class KaynakToplayici:
         while time.time() - start_intikal < 4.0:
             intikal = self.goz.ekranda_resim_bul("intikal_et_butonu_2.png", threshold=0.70, force=True)
             if intikal: break
-            time.sleep(0.5)
+            time.sleep(0.5 * random.uniform(0.85, 1.2))
 
         if not intikal:
             # Sabit koordinata kör tıklama kaldırıldı: yanlış pencere (Donanım Yükle) açıp "DOLU" sanılmasına yol açıyordu.
