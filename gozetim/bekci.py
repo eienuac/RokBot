@@ -52,6 +52,9 @@ ZARARSIZ = [
     "boşta ordu yok", "Kuyruklardaki hiçbir bina",
 ]
 
+# Botun kendisinin "takıldım" dediği uyarılar: tekrar beklemeden hemen haber ver
+ANINDA = ["turu aştı", "takılmış olabilir"]
+
 # Kurtarmanın "şehirdeyiz" gibi normal sonuçları değil, takılma belirtileri
 KURTARMA_SORUNLU = [
     "butonu bulunamadı", "Tıklama işe yaramadı", "3 denemede", "doğrulanamadı",
@@ -288,6 +291,9 @@ def main():
                 kurtarmalar.popleft()
             if len(kurtarmalar) >= KURTARMA_ESIGI:
                 sorun("Sürekli kurtarma", f"{KURTARMA_PENCERE // 60} dk içinde {len(kurtarmalar)} kurtarma — bir ekranda takılı olabilir.", list(son))
+
+        if tur in ("UYARI", "HATA") and any(k in mesaj for k in ANINDA):
+            sorun("Bot takıldı", mesaj, list(son))
 
         if tur in ("UYARI", "HATA") and not any(z in mesaj for z in ZARARSIZ):
             anahtar = re.sub(r"\d+", "#", mesaj)[:120]
