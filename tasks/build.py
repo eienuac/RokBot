@@ -249,14 +249,14 @@ class BinaGorevi:
         if not sure_sn:
             return
         import random
-        pay = random.randint(300, 600)
+        pay = random.randint(20, 60)  # boşa bekleme yok: bitişin hemen ardından
         bitis = time.time() + sure_sn + pay
         self.state["insaatlar"] = self._aktif_insaatlar() + [{"bina": bina_adi, "bitis": bitis}]
         if self.state.get("aktif_insaat"):
             self.state["aktif_insaat"]["bitis"] = datetime.fromtimestamp(bitis).strftime("%Y-%m-%d %H:%M:%S")
         self.state_kaydet()
         self.log(f"🕒 {bina_adi} inşaatı ~{sure_sn // 60} dk sürecek, inşaatçı "
-                 f"{datetime.fromtimestamp(bitis).strftime('%H:%M')}'de boşalmış sayılacak (+{pay // 60} dk pay).", "BİLGİ")
+                 f"{datetime.fromtimestamp(bitis).strftime('%H:%M')}'de boşalmış sayılacak (+{pay} sn pay).", "BİLGİ")
 
     def seviye_al(self, bina_adi):
         """Bir binanın mevcut seviyesini döndürür."""

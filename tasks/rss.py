@@ -300,11 +300,13 @@ class KaynakToplayici:
         self.log(">>> KITA TOPLAMAYA ÇIKTI! <<<", "BAŞARILI")
         return True
 
-    def toplama_surelerini_oku(self, kita_durumu=None):
+    def toplama_surelerini_oku(self, kita_durumu=None, asker_yok=False):
         """
         Tüm kıtalar dışarıdaysa 'Kıtalar' penceresini açıp kalan süreleri okur ("Toplama 03:34:41").
         İlk dönecek kıtanın süresi + 5-10 dk pay -> self.sonraki_kontrol (bot o zamana kadar toplamaya bakmaz).
         Boşta kıta varsa ya da süre okunamazsa None kalır (normal toplama beklemesi).
+        asker_yok=True: boş kıta sırası var ama gönderecek asker kalmadı; o sıra kıta dönmeden dolamaz,
+        bu yüzden yine dışarıdaki kıtaların süreleri okunur (yoksa bot birkaç dakikada bir boşuna haritaya çıkar).
         Yürüyüş (kaynağa giden) satırları sayılmaz: onların toplaması saatler sürer.
         """
         self.sonraki_kontrol = None
@@ -314,8 +316,10 @@ class KaynakToplayici:
             if not kita_durumu:
                 self.log("Kıta sayısı okunamadı, kıta süreleri okunmayacak (normal toplama beklemesi).", "BİLGİ")
                 return None
-            if kita_durumu[0] < kita_durumu[1]:
+            if kita_durumu[0] < kita_durumu[1] and not asker_yok:
                 return None  # Boşta kıta var: normal bekleme
+            if kita_durumu[0] == 0:
+                return None  # Dışarıda hiç kıta yok: okunacak süre yok
             disarida, toplam = kita_durumu
 
             ikon = self.goz.ekranda_resim_bul("kita_paneli_ikon.png", threshold=0.85, force=True)
@@ -362,12 +366,12 @@ class KaynakToplayici:
                 self.log("Kıta süreleri okunamadı, normal toplama beklemesi kullanılacak.", "BİLGİ")
                 return None
             en_kisa = min(sureler)
-            pay = random.randint(300, 600)
+            pay = random.randint(20, 60)  # boşa bekleme yok: bitişin hemen ardından
             self.sonraki_kontrol = time.time() + en_kisa + pay
             benzersiz = sorted(set(sureler))
             self.log(f"⏱️ Kıta süreleri: {', '.join(f'{s_ // 60} dk' for s_ in benzersiz)}. İlk dönecek kıta için "
                      f"{time.strftime('%H:%M', time.localtime(self.sonraki_kontrol))}'de tekrar bakılacak "
-                     f"(+{pay // 60} dk pay).", "BİLGİ")
+                     f"(+{pay} sn pay).", "BİLGİ")
             return self.sonraki_kontrol
         except Exception as e:
             self.log(f"Kıta süreleri okunurken hata: {e}", "UYARI")
@@ -447,6 +451,7 @@ class KaynakToplayici:
                     return False
 
         gonderilen_kita = 0
+        asker_kalmadi = False  # boş kıta sırası var ama gönderecek asker kalmadı
         max_kita = bos_kita if bos_kita else 5  # Okunamadıysa güvenlik sınırı: sonsuz döngüye girmemek için
 
         while gonderilen_kita < max_kita:
@@ -544,6 +549,7 @@ class KaynakToplayici:
                 
             elif sonuc == "DOLU":
                 self.log("Boşta asker kalmadı, tüm kıtalar gönderildi.", "BİLGİ")
+                asker_kalmadi = True
                 self._carpi_kapat()
                 break
             else:
@@ -559,7 +565,8 @@ class KaynakToplayici:
         son_durum = self.goz.kita_sayisi_oku()
         if not son_durum and toplam and gonderilen_kita >= max_kita:
             son_durum = (toplam, toplam)  # Boştaki kıtaların hepsi gönderildi: hepsi dışarıda
-        self.toplama_surelerini_oku(son_durum)
+        self.asker_kalmadi = asker_kalmadi
+        self.toplama_surelerini_oku(son_durum, asker_yok=asker_kalmadi)
 
         if gonderilen_kita > 0:
             return True

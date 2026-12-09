@@ -103,6 +103,31 @@ class BotMotoru:
         sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("egitim_sonraki_kontrol")
         return bool(sonraki and sonraki > time.time())
 
+    def _diger_karakter_isi(self, aktif):
+        """Diğer karakterlerden en erken işi olan: (karakter, kalan_sn). Eğitim bitişi ve kıta dönüşü bilinen
+        karakterlere bakılır; bilinmeyenler sıradan karakter döngüsüyle ziyaret edilir. Yoksa None."""
+        klasor = os.path.join("vision", "templates", "karakterler")
+        try:
+            adlar = [os.path.splitext(f)[0] for f in os.listdir(klasor) if f.lower().endswith(".png")]
+        except Exception:
+            return None
+        moduller = self.ayarlar.get("moduller", {})
+        simdi = time.time()
+        en_iyi = None
+        for ad in adlar:
+            if ad == aktif:
+                continue
+            durum = self.karakter_ayarlarini_yukle(ad)
+            char_mod = durum.get("moduller", {})
+            def acik(a): return char_mod.get(a, moduller.get(a, True))
+            for anahtar, modul in (("egitim_sonraki_kontrol", "egitim_aktif"), ("rss_sonraki_kontrol", "rss_aktif")):
+                zaman = durum.get(anahtar)
+                if zaman and acik(modul):
+                    kalan = zaman - simdi
+                    if en_iyi is None or kalan < en_iyi[1]:
+                        en_iyi = (ad, kalan)
+        return en_iyi
+
     def _mola_oncesi_hazir_is_var(self):
         """Aktif karakterde süresi dolmuş eğitim veya toplama varsa True."""
         aktif = self.get_aktif_karakter_adi()
@@ -403,8 +428,18 @@ class BotMotoru:
                         varsayilan = True
                     return char_mod.get(anahtar, moduller.get(anahtar, varsayilan))
 
+                def diger_hazir():
+                    """Başka bir karakterde işi (eğitim/kıta) hazır olan karakter varsa (ad, kalan_sn)."""
+                    if not mod_aktif("karakter_dongusu", False):
+                        return None
+                    d = self._diger_karakter_isi(aktif_karakter)
+                    return d if d and d[1] <= 0 else None
+
                 def karakter_gecisi_hazir():
-                    """Döngü açık, bekleme dolmuş ve bu karakterde toplama + eğitim yapılmışsa True."""
+                    """Döngü açık, bekleme dolmuş ve bu karakterde toplama + eğitim yapılmışsa True.
+                    Başka karakterin işi hazırsa, bu karakterde hazır iş kalmadığı anda (bekleme beklenmeden) True."""
+                    if diger_hazir() and not self._mola_oncesi_hazir_is_var():
+                        return True
                     if not (mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk"))):
                         return False
                     gerekli = {g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)}
@@ -443,6 +478,11 @@ class BotMotoru:
                     # Toplama/eğitim bu karakterde yapılmadıysa karakter beklemesi uyandırmasın (onlar zaten kendi sürelerinde uyandırır)
                     if mod_aktif("karakter_dongusu", False) and ({g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)} - ({"egitim"} if self._egitim_suresi_bekleniyor() else set()) - ({"rss"} if self._rss_suresi_bekleniyor() else set())) <= karakterde_yapilanlar:
                         min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("karakter", self._cooldown_sn("karakter_dk")))
+                    # Diğer karakterlerin bilinen eğitim/kıta zamanları: en erkenine uyan, o karaktere geç
+                    if mod_aktif("karakter_dongusu", False):
+                        diger = self._diger_karakter_isi(aktif_karakter)
+                        if diger:
+                            min_bekleme = min(min_bekleme, max(1, diger[1]))
                     if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("hastane", self._cooldown_sn("hastane_dk")))
                     if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("gorev", self._cooldown_sn("gorev_dk")))
                     if mod_aktif("kesif_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("kesif", self._cooldown_sn("kesif_dk")))
@@ -450,22 +490,9 @@ class BotMotoru:
                     if min_bekleme == float('inf') or min_bekleme <= 0:
                         min_bekleme = 60
                         
-                    # ANTI-CHEAT: Tardiness (İnsani Unutkanlık/Gecikme) - Kritik Risk 2 Çözümü
-                    # Eğer görev 5 dakikadan (300sn) uzun süre sonra gelecekse, 
-                    # insan beyni tam saniyesinde uyanmaz. Log-normal bir unutkanlık yaşar.
-                    if min_bekleme > 300:
-                        # 3 dk (180sn) ile 25 dk (1500sn) arası log-normal gecikme
-                        import utils.humanizer
-                        unutkanlik_sn = utils.humanizer.log_normal_suresi(180, 1500)
-                        bekleme = min_bekleme + unutkanlik_sn
-                        
-                        # Aşırı gecikmeyi törpüle (max %40 sapma)
-                        if bekleme > min_bekleme * 1.4:
-                            bekleme = min_bekleme * random.uniform(1.1, 1.4)
-                    else:
-                        # 5 dakikadan kısa sürelere sadece 2-15 saniye rastgelelik ekle
-                        bekleme = min_bekleme + random.randint(2, 15)
-                        
+                    # Boşa bekleme yok: sıradaki iş hazır olur olmaz uyan (yalnızca birkaç saniyelik doğal rastgelelik)
+                    bekleme = min_bekleme + random.randint(3, 20)
+
                     bekleme_dk = int(bekleme // 60)
                     bekleme_sn = int(bekleme % 60)
                     
@@ -595,6 +622,12 @@ class BotMotoru:
                                 self.tracker.guncelle("egitim")
                                 self._karakter_ayari_yaz("egitim_sonraki_kontrol", egitim.sonraki_kontrol)
                                 karakterde_yapilanlar.add("egitim")
+                                if self.karakter_ayarlarini_yukle(aktif_karakter).get("rss_asker_yok"):
+                                    # Kıta sırası asker olmadığı için boştu: eğitimden çıkan askerler hemen toplamaya gitsin
+                                    self._karakter_ayari_yaz("rss_asker_yok", False)
+                                    self._karakter_ayari_yaz("rss_sonraki_kontrol", time.time())
+                                    self.tracker.sifirla("rss")
+                                    self.log("Boş kıta sırası askersizlikten bekliyordu, eğitimden çıkan askerler gönderilecek.", "BİLGİ")
                                 self.log(f"Asker Eğitimi tamamlandı. Sonraki: {int(self._egitim_kalan_sn())//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 
@@ -619,8 +652,11 @@ class BotMotoru:
                                 self.log(">>> GÖREV: Karakter Değişimi başlıyor...", "SİSTEM")
                                 onceki_karakter = self.get_aktif_karakter_adi()
                                 kg = KarakterGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
+                                hedef = diger_hazir()
+                                if hedef:
+                                    self.log(f"{hedef[0]} karakterinde hazır iş var (eğitim/kıta), ona geçiliyor.", "BİLGİ")
                                 # Şehir 45 sn'de tanınmasa bile EVET'e basıldıysa karakter değişmiştir (state güncellenir)
-                                gecildi = kg.baslat() or self.get_aktif_karakter_adi() != onceki_karakter
+                                gecildi = kg.baslat(hedef=hedef[0] if hedef else None) or self.get_aktif_karakter_adi() != onceki_karakter
                                 self.tracker.guncelle("karakter")
                                 if gecildi:
                                     # Yeni karakterde toplama ve eğitim hemen yapılsın (bekleme süreleri port bazlı tutuluyor)
@@ -716,6 +752,7 @@ class BotMotoru:
         sonuc = rss.baslat()
         # Kıtaların dönüş zamanı (biliniyorsa) bu karakterin toplama beklemesi olur
         self._karakter_ayari_yaz("rss_sonraki_kontrol", rss.sonraki_kontrol)
+        self._karakter_ayari_yaz("rss_asker_yok", bool(getattr(rss, "asker_kalmadi", False)))
 
         self.log("Kaynak arama işlemi sona erdi.", "BİLGİ")
 

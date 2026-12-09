@@ -265,12 +265,12 @@ class EgitimGorevi:
                 return None
 
             en_kisa = min(sureler)
-            pay = random.randint(300, 600)
+            pay = random.randint(20, 60)  # boşa bekleme yok: bitişin hemen ardından
             self.sonraki_kontrol = time.time() + en_kisa + pay
             ek = f", {bosta} bina boşta/tamamlanmış" if bosta else ""
             self.log(f"⏱️ Eğitim süreleri: {', '.join(f'{s_ // 60} dk' for s_ in sureler)}{ek}. "
                      f"İlk biten eğitim için {time.strftime('%H:%M', time.localtime(self.sonraki_kontrol))}'de "
-                     f"tekrar bakılacak (+{pay // 60} dk pay).", "BİLGİ")
+                     f"tekrar bakılacak (+{pay} sn pay).", "BİLGİ")
             return self.sonraki_kontrol
         except Exception as e:
             self.log(f"Eğitim süreleri okunurken hata: {e}", "UYARI")

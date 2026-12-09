@@ -124,8 +124,9 @@ class KarakterGorevi:
         # Sıralı döngü için alfabetik sıralayalım
         return sorted(dosyalar)
 
-    def baslat(self):
-        self.log("═══ KARAKTER DEĞİŞTİRME PROTOKOLÜ BAŞLADI ═══", "SİSTEM")
+    def baslat(self, hedef=None):
+        """hedef: işi hazır olan karakter (verilirse önce ona geçilir), yoksa sıradaki karakter."""
+        self.log("═══ KARAKTER DEĞİŞTİRME PROTOKOLÜ BAŞLADI ═══" + (f" (hedef: {hedef})" if hedef else ""), "SİSTEM")
         
         karakterler = self.karakter_listesi_al()
         if not karakterler:
@@ -226,8 +227,12 @@ class KarakterGorevi:
             son_index = [os.path.splitext(k)[0] for k in karakterler].index(listedeki_aktif)
             self.state_kaydet(son_index, listedeki_aktif)
 
-        for deneme in range(len(karakterler)):
-            sıradaki_index = (son_index + 1 + deneme) % len(karakterler)
+        sira = [(son_index + 1 + d) % len(karakterler) for d in range(len(karakterler))]
+        adlar = [os.path.splitext(k)[0] for k in karakterler]
+        if hedef in adlar and hedef != aktif_karakter:
+            sira.remove(adlar.index(hedef))
+            sira.insert(0, adlar.index(hedef))
+        for sıradaki_index in sira:
             hedef_karakter_adi = os.path.splitext(karakterler[sıradaki_index])[0]
             
             # Eğer sıradaki karakter aktif karakterin kendisiyse, bunu zaten biliyoruz, es geç.
