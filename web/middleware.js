@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { OTURUM_CEREZI, oturumDogrula } from "./lib/oturum";
 
 // Giriş sayfası, giriş API'si ve botun kendi anahtarıyla veri gönderdiği uç açık; geri kalan her şey oturum ister.
-const ACIK = ["/giris", "/api/giris", "/api/rapor"];
+const ACIK = ["/giris", "/api/giris", "/api/rapor", "/api/bot"];
 
 export async function middleware(req) {
   const yol = req.nextUrl.pathname;

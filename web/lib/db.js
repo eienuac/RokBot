@@ -31,3 +31,28 @@ export async function tabloyuHazirla() {
     )`;
   tabloHazir = true;
 }
+
+let durumHazir = false;
+export async function durumTablolariniHazirla() {
+  if (durumHazir) return;
+  const db = sql();
+  await db`
+    CREATE TABLE IF NOT EXISTS bot_durum (
+      port TEXT PRIMARY KEY,
+      veri JSONB NOT NULL,
+      guncelleme TIMESTAMPTZ NOT NULL DEFAULT now(),
+      son_izlenme TIMESTAMPTZ
+    )`;
+  await db`
+    CREATE TABLE IF NOT EXISTS bot_komut (
+      id BIGSERIAL PRIMARY KEY,
+      port TEXT NOT NULL,
+      komut TEXT NOT NULL,
+      arg JSONB,
+      olusturma TIMESTAMPTZ NOT NULL DEFAULT now(),
+      alindi TIMESTAMPTZ,
+      bitti TIMESTAMPTZ,
+      sonuc TEXT
+    )`;
+  durumHazir = true;
+}

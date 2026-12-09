@@ -31,6 +31,7 @@ LOG = os.path.join(GOZETIM, "bot.log")
 PID_DOSYASI = os.path.join(GOZETIM, "bot.pid")
 SORUN_DOSYASI = os.path.join(GOZETIM, "sorun.txt")
 SORUN_EKRAN_YOLU = os.path.join(GOZETIM, "sorun_ekran.png")
+UZAKTAN_DURDURULDU = os.path.join(GOZETIM, "UZAKTAN_DURDURULDU")  # panelden durduruldu: alarm yok
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
 # --- Eşikler ---
@@ -102,6 +103,8 @@ def telegram_bildir(metin):
 
 
 def sorun(tur, ozet, son_satirlar):
+    if os.path.exists(UZAKTAN_DURDURULDU):
+        return
     with open(SORUN_DOSYASI, "w", encoding="utf-8") as f:
         f.write(f"SORUN: {tur}\n{ozet}\n\n--- Son loglar ---\n")
         f.writelines(son_satirlar)
@@ -209,6 +212,12 @@ def main():
         satir = f.readline()
         if not satir:
             simdi = time.time()
+            if os.path.exists(UZAKTAN_DURDURULDU):
+                # Bot panelden bilerek durduruldu: yeniden başlatılana kadar bekle, sayaçları taze tut
+                son_log_zamani = pid_bekleme_basi = simdi
+                takilma_basi = None
+                time.sleep(5)
+                continue
             # Süreç kontrolü
             if os.path.exists(PID_DOSYASI):
                 try:
