@@ -184,6 +184,15 @@ class BotMotoru:
             self.log(f"Toplama raporu okunurken hata: {e}", "HATA")
         self.kurtarma_kontrolu()
 
+    def _unutkanlik(self, sonraki, is_adi):
+        """Gerçek oyuncu her işi bittiği anda fark etmez: ara sıra (%12) 10-45 dk geç bakar.
+        sonraki: işin bitiş zamanı (epoch) ya da None (bilinmiyor: dokunulmaz)."""
+        if not sonraki or random.random() >= 0.12:
+            return sonraki
+        gecikme = random.uniform(10, 45) * 60
+        self.log(f"🙈 Bu sefer {is_adi} {int(gecikme // 60)} dk geç fark edilecek (oyuncu hemen bakmadı).", "BİLGİ")
+        return sonraki + gecikme
+
     def _karakter_ayari_yaz(self, anahtar, deger):
         aktif = self.get_aktif_karakter_adi()
         if not aktif:
@@ -667,7 +676,7 @@ class BotMotoru:
                                 )
                                 egitim.baslat()
                                 self.tracker.guncelle("egitim")
-                                self._karakter_ayari_yaz("egitim_sonraki_kontrol", egitim.sonraki_kontrol)
+                                self._karakter_ayari_yaz("egitim_sonraki_kontrol", self._unutkanlik(egitim.sonraki_kontrol, "eğitimin bittiği"))
                                 karakterde_yapilanlar.add("egitim")
                                 if self.karakter_ayarlarini_yukle(aktif_karakter).get("rss_asker_yok"):
                                     # Kıta sırası asker olmadığı için boştu: eğitimden çıkan askerler hemen toplamaya gitsin
@@ -817,7 +826,7 @@ class BotMotoru:
         # baslat() artık tüm kıtaları kendi içinde gönderiyor ve ilk kaynak biterse hedefler arasında geçiş yapıyor.
         sonuc = rss.baslat()
         # Kıtaların dönüş zamanı (biliniyorsa) bu karakterin toplama beklemesi olur
-        self._karakter_ayari_yaz("rss_sonraki_kontrol", rss.sonraki_kontrol)
+        self._karakter_ayari_yaz("rss_sonraki_kontrol", self._unutkanlik(rss.sonraki_kontrol, "kıtanın döndüğü"))
         self._karakter_ayari_yaz("rss_asker_yok", bool(getattr(rss, "asker_kalmadi", False)))
 
         self.log("Kaynak arama işlemi sona erdi.", "BİLGİ")

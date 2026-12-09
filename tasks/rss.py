@@ -189,7 +189,21 @@ class KaynakToplayici:
         # Şimdi topla butonunu ara
         # force=True: Önceki aramada bulunamadıysa 25sn "yok" sayılmasın ve Ara öncesi eski ekran kullanılmasın
         buton_koordinati = self.goz.ekranda_resim_bul("topla_butonu.png", threshold=0.70, force=True)
-        
+
+        # Oyuncu gibi: arada bir ilk bulunan kaynağı beğenmeyip aramayı tekrarlar, bir sonrakini toplar
+        # (her kıtada birebir aynı istek sırası olmasın)
+        if buton_koordinati and not getattr(self, "_ikinci_bakis_yapildi", False) and random.random() < 0.15:
+            self._ikinci_bakis_yapildi = True
+            self.log("Bu kaynak yerine bir başkasına bakılıyor (arama tekrarlanıyor)...", "EYLEM")
+            rastgele_bekle(0.8, 2.0, bilgi_ver=False)
+            arama = self._arama_menusu_ac()
+            if not arama:
+                return False
+            hedef_x, hedef_y = arama
+            self.eller.insansi_tikla(merkez_x=hedef_x, merkez_y=ara_butonu_y, genislik=100, yukseklik=40)
+            rastgele_bekle(2.0, 2.6)
+            buton_koordinati = self.goz.ekranda_resim_bul("topla_butonu.png", threshold=0.70, force=True)
+
         if buton_koordinati:
             rastgele_bekle(0.8, 2.5, bilgi_ver=False)
             guven = buton_koordinati.get("guven", 0)

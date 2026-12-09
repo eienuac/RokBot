@@ -68,50 +68,10 @@ class EmulatorBaglantisi:
     def insansi_tikla(self, merkez_x, merkez_y, genislik=0, yukseklik=0, standart_sapma=5,
                       hizli_mod=False, basili_tut_ms=None):
         """
-        Anti-Cheat İyileştirilmiş Tıklama:
-        
-        1. Gaussian dağılım ile koordinat sapması
-        2. Kenar bias: Her zaman merkeze değil, butonun farklı bölgelerine de tıkla
-        3. Ardışık tıklama tutarlılığı: Aynı butona art arda tıklarken sapma azalır
-        4. İnsansı odaklanma süresi
+        Tıklama: hedef noktası bir kişinin fare alışkanlığı gibi seçilir (_hedef_noktasi),
+        önce imleci götürme süresi beklenir (Fitts), sonra dokunulur, sonra doğal bekleme.
         """
-        if genislik > 0 and yukseklik > 0:
-            # Anti-Cheat: Kenar bias — merkez yerine butonun rastgele bir bölgesine tıkla
-            # Gerçek kullanıcılar genelde butonun sol-üst veya merkez-sağ kısmına tıklar
-            sigma_x = genislik * 0.20
-            sigma_y = yukseklik * 0.20
-
-            # Anti-Cheat: Ardışık tıklama tutarlılığı
-            buton_id = f"{merkez_x}_{merkez_y}"
-            if buton_id == self._son_buton_id:
-                self._ayni_buton_sayaci += 1
-                # Aynı butona art arda tıklarken sapma kademeli azalır (öğrenme)
-                ogrenme_faktoru = max(0.3, 1.0 - (self._ayni_buton_sayaci * 0.15))
-                sigma_x *= ogrenme_faktoru
-                sigma_y *= ogrenme_faktoru
-            else:
-                self._son_buton_id = buton_id
-                self._ayni_buton_sayaci = 0
-
-            # Anti-Cheat: Kenar bias — %15 ihtimalle merkez yerine kenarlara yönel
-            if random.random() < 0.15:
-                # Butonun kenarına doğru bias
-                offset_x = random.choice([-1, 1]) * random.uniform(genislik * 0.2, genislik * 0.35)
-                offset_y = random.choice([-1, 1]) * random.uniform(yukseklik * 0.1, yukseklik * 0.25)
-            else:
-                offset_x = random.gauss(0, sigma_x)
-                offset_y = random.gauss(0, sigma_y)
-
-            # Eğer sapma buton sınırlarının çok dışındaysa, kenarda tut
-            offset_x = max(min(offset_x, genislik / 2 - 3), -genislik / 2 + 3)
-            offset_y = max(min(offset_y, yukseklik / 2 - 3), -yukseklik / 2 + 3)
-
-            sapma_x = int(merkez_x + offset_x)
-            sapma_y = int(merkez_y + offset_y)
-        else:
-            # Koordinat belliyse ama alan bilinmiyorsa bile mutlaka sapma ver
-            sapma_x = int(merkez_x + random.gauss(0, 12))
-            sapma_y = int(merkez_y + random.gauss(0, 12))
+        sapma_x, sapma_y = self._hedef_noktasi(merkez_x, merkez_y, genislik, yukseklik)
 
         # İmleci hedefe götürme süresi (Fitts yasası): uzak ve küçük hedef daha uzun sürer
         time.sleep(self._hedefe_gitme_suresi(sapma_x, sapma_y, genislik, yukseklik, hizli_mod))
@@ -124,6 +84,60 @@ class EmulatorBaglantisi:
             time.sleep(log_normal_suresi(0.05, 0.15))
         else:
             time.sleep(log_normal_suresi(0.3, 2.0))
+
+    def _el_aliskanligi(self):
+        """Bu hesabı oynayan "kişinin" fare alışkanlığı: düğmelere hep biraz aynı yöne kayarak basar.
+        Hesaba (porta) göre sabit, gün gün çok az değişir. (düğme boyunun oranı, piksel)"""
+        if getattr(self, "_aliskanlik_gunu", None) != time.strftime("%Y-%m-%d"):
+            sabit = random.Random(f"el-{self.port}")
+            gunluk = random.Random(f"el-{self.port}-{time.strftime('%Y-%m-%d')}")
+            self._aliskanlik = (sabit.gauss(0, 0.06) + gunluk.gauss(0, 0.015),
+                                sabit.gauss(0, 0.06) + gunluk.gauss(0, 0.015),
+                                sabit.gauss(0, 1.5), sabit.gauss(0, 1.5))
+            self._aliskanlik_gunu = time.strftime("%Y-%m-%d")
+        return self._aliskanlik
+
+    def _hedef_noktasi(self, merkez_x, merkez_y, genislik, yukseklik):
+        """Dokunulacak nokta. Ders kitabı gibi merkez etrafında simetrik bir dağılım yerine:
+        - kişisel sapma: bu hesapta düğmelere hep biraz aynı tarafa basılır,
+        - yön etkisi: imleç nereden geliyorsa saçılma o yönde uzar (hareket yönünde ~1.35 kat, dikinde ~0.8),
+          uzak hedefte biraz kısa kalınır (gerçek fare hareketlerinde ölçülen davranış),
+        - öğrenme: aynı düğmeye art arda basarken saçılma daralır."""
+        olcu = genislik > 0 and yukseklik > 0
+        sx, sy = (genislik * 0.18, yukseklik * 0.18) if olcu else (10.0, 10.0)
+
+        buton_id = f"{merkez_x}_{merkez_y}"
+        if buton_id == self._son_buton_id:
+            self._ayni_buton_sayaci += 1
+            ogrenme = max(0.35, 1.0 - self._ayni_buton_sayaci * 0.15)
+            sx *= ogrenme
+            sy *= ogrenme
+        else:
+            self._son_buton_id = buton_id
+            self._ayni_buton_sayaci = 0
+
+        ox, oy, px_x, px_y = self._el_aliskanligi()
+        dx = ox * (genislik if olcu else 40) + px_x
+        dy = oy * (yukseklik if olcu else 40) + px_y
+
+        im = self.input_manager
+        uzaklik = math.hypot(merkez_x - im.last_x, merkez_y - im.last_y) if im.last_x is not None else 0
+        if uzaklik > 30:
+            ux, uy = (merkez_x - im.last_x) / uzaklik, (merkez_y - im.last_y) / uzaklik
+            s_par = math.hypot(ux * sx, uy * sy) * 1.35
+            s_dik = math.hypot(uy * sx, ux * sy) * 0.8
+            par = random.gauss(-min(4.0, 0.012 * uzaklik), s_par)  # hafif kısa kalma
+            dik = random.gauss(0, s_dik)
+            dx += par * ux - dik * uy
+            dy += par * uy + dik * ux
+        else:
+            dx += random.gauss(0, sx)
+            dy += random.gauss(0, sy)
+
+        if olcu:  # düğmenin dışına taşmasın
+            dx = max(min(dx, genislik / 2 - 3), -genislik / 2 + 3)
+            dy = max(min(dy, yukseklik / 2 - 3), -yukseklik / 2 + 3)
+        return int(round(merkez_x + dx)), int(round(merkez_y + dy))
 
     def _hedefe_gitme_suresi(self, x, y, genislik, yukseklik, hizli_mod):
         """Fitts yasası: MT = a + b*log2(D/W + 1). D: imlecin (son dokunuşun) hedefe uzaklığı,
