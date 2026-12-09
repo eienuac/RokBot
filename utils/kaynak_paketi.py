@@ -113,6 +113,24 @@ def _dialog_acik(goz):
     return goz.ekranda_resim_bul("kaynaklari_sec_butonu.png", threshold=0.8, force=True)
 
 
+def _ambar_uyarisini_onayla(goz, eller, log):
+    """ONAYLA'dan sonra çıkabilen 'Ambar'ın koruma kapasitesini aşacak... Devam etmek istiyor musun?' bildirimine
+    EVET der. Yalnızca metin gerçekten bu uyarıysa basılır (başka bir EVET'e basılmaz). Dönüş: basıldı mı."""
+    ekran = goz.ekran_goruntusu_al(force=True)
+    evet = goz.ekranda_resim_bul("ambar_uyarisi_evet.png", threshold=0.85, force=True)
+    if not evet or ekran is None:
+        return False
+    gri = cv2.cvtColor(ekran[400:540, 420:1500], cv2.COLOR_BGR2GRAY)
+    metin = _tesseract(cv2.resize(gri, None, fx=2, fy=2), "--psm 6", lang="tur").lower()
+    if "ambar" not in metin or "koruma" not in metin:
+        log(f"EVET düğmeli bilinmeyen bir bildirim çıktı, basılmıyor: {metin[:80]!r}", "UYARI")
+        return False
+    log("Ambar koruma kapasitesi uyarısı: devam ediliyor (EVET)...", "EYLEM")
+    eller.insansi_tikla(merkez_x=evet["x"], merkez_y=evet["y"], genislik=220, yukseklik=50)
+    rastgele_bekle(2.0, 2.8)
+    return True
+
+
 def _hizli_yenile(goz, eller, log):
     """True: kaynak tamamlandı. False: elmas harcandı/tehlike, dur. None: olmadı, listeyle dene."""
     durum = _durum_oku()
@@ -145,6 +163,7 @@ def _hizli_yenile(goz, eller, log):
         log("Hızlı Yenile onay penceresi: paketler kullanılıyor (ONAYLA)...", "EYLEM")
         eller.insansi_tikla(merkez_x=onay["x"], merkez_y=onay["y"], genislik=150, yukseklik=40)
         rastgele_bekle(2.5, 3.0)
+        _ambar_uyarisini_onayla(goz, eller, log)
         ekran2 = goz.ekran_goruntusu_al(force=True)
         if goz.ekranda_resim_bul("hizli_yenile_baslik.png", threshold=0.85, force=True):
             log("Hızlı Yenile onay penceresi kapanmadı, kapatılıp liste deneniyor.", "UYARI")
@@ -172,13 +191,16 @@ def _hizli_yenile(goz, eller, log):
 # ---------------------------------------------------------------- Paket listesi
 def _listeden_kullan(goz, eller, log, max_kullanim=25):
     """KAYNAKLARI SEÇ listesinden paket kullanır. Liste açık kalır (çağıran kapatır)."""
-    if _cubuk_oku(goz.ekran_goruntusu_al(force=True)) is None:
-        sec = goz.ekranda_resim_bul("kaynaklari_sec_butonu.png", threshold=0.8, force=True)
-        if not sec:
-            log("KAYNAKLARI SEÇ butonu bulunamadı.", "UYARI")
-            return False
+    goz.ekran_goruntusu_al(force=True)
+    sec = goz.ekranda_resim_bul("kaynaklari_sec_butonu.png", threshold=0.8, force=True)
+    if sec:
+        # 'Kaynakları yenile' penceresi açık: paket listesine geç
+        # (bu penceredeki eksik miktar yazısı kaynak çubuğu sanılıp "tamamlandı" deniyordu)
         eller.insansi_tikla(merkez_x=sec["x"], merkez_y=sec["y"], genislik=150, yukseklik=30)
         rastgele_bekle(2.0, 2.5)
+    elif _cubuk_oku(goz.ekran_goruntusu_al(force=True)) is None:
+        log("KAYNAKLARI SEÇ butonu bulunamadı.", "UYARI")
+        return False
 
     kullanilan = okunamayan = 0
     while kullanilan < max_kullanim:

@@ -92,20 +92,17 @@ class HastaneGorevi:
                                          genislik=carpi_yd["w"], yukseklik=carpi_yd["h"])
                 rastgele_bekle(1.0, 1.5)
             
-            # Hastane binasına tekrar tıkla (yardım eli burada çıkar)
-            self.log("🤝 İttifak yardımı istemek için hastaneye tekrar tıklanıyor...", "EYLEM")
-            self.eller.insansi_tikla(hastane["x"], hastane["y"] + 60, genislik=40, yukseklik=40)
-            rastgele_bekle(1.5, 2.5)
-            
-            # Yardım eli ikonunu ara ve bas
-            yardim_eli = self.fresh_bul("help_hand.png", threshold=0.65)
-            if yardim_eli:
+            # Yardım eli balonu hastane binasının üstünde çıkar: binaya dokunulmaz (bina menüsü açılır, orada el yok),
+            # yalnızca hastanenin çevresinde aranır. Ekranın başka yerindeki benzerliğe basılmaz.
+            rastgele_bekle(1.0, 1.8)
+            yardim_eli = self.fresh_bul("help_hand.png", threshold=0.75)
+            if yardim_eli and abs(yardim_eli["x"] - hastane["x"]) < 220 and -260 < yardim_eli["y"] - hastane["y"] < 160:
                 self.log("🤝 Yardım eli bulundu, basılıyor...", "EYLEM")
                 self.eller.insansi_tikla(yardim_eli["x"], yardim_eli["y"], genislik=yardim_eli["w"], yukseklik=yardim_eli["h"])
                 rastgele_bekle(0.5, 1.0)
                 self.log("🤝 İttifak yardımı istendi.", "BAŞARILI")
             else:
-                self.log("🤝 Yardım eli ikonu bulunamadı, yardım varsayılıyor.", "BİLGİ")
+                self.log("🤝 Hastanenin üstünde yardım eli yok (yardım zaten istenmiş olabilir).", "BİLGİ")
         else:
             self.log("İyileştir butonu bulunamadı!", "UYARI")
 

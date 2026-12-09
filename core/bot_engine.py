@@ -514,9 +514,9 @@ class BotMotoru:
                     gorev_hazir = True
                 elif karakter_gecisi_hazir():
                     gorev_hazir = True
-                elif mod_aktif("hastane_aktif") and self.tracker.hazir_mi("hastane", self._cooldown_sn("hastane_dk")):
+                elif mod_aktif("hastane_aktif") and self.tracker.hazir_mi(f"hastane_{aktif_karakter}", self._cooldown_sn("hastane_dk")):
                     gorev_hazir = True
-                elif mod_aktif("gorev_aktif") and self.tracker.hazir_mi("gorev", self._cooldown_sn("gorev_dk")):
+                elif mod_aktif("gorev_aktif") and self.tracker.hazir_mi(f"gorev_{aktif_karakter}", self._cooldown_sn("gorev_dk")):
                     gorev_hazir = True
                 elif mod_aktif("kesif_aktif") and self.tracker.hazir_mi("kesif", self._cooldown_sn("kesif_dk")):
                     gorev_hazir = True
@@ -535,8 +535,8 @@ class BotMotoru:
                         diger = self._diger_karakter_isi(aktif_karakter)
                         if diger:
                             min_bekleme = min(min_bekleme, max(1, diger[1]))
-                    if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("hastane", self._cooldown_sn("hastane_dk")))
-                    if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("gorev", self._cooldown_sn("gorev_dk")))
+                    if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn(f"hastane_{aktif_karakter}", self._cooldown_sn("hastane_dk")))
+                    if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn(f"gorev_{aktif_karakter}", self._cooldown_sn("gorev_dk")))
                     if mod_aktif("kesif_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("kesif", self._cooldown_sn("kesif_dk")))
                     
                     if min_bekleme == float('inf') or min_bekleme <= 0:
@@ -733,21 +733,21 @@ class BotMotoru:
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "hastane":
-                            if mod_aktif("hastane_aktif") and self.tracker.hazir_mi("hastane", self._cooldown_sn("hastane_dk")):
+                            if mod_aktif("hastane_aktif") and self.tracker.hazir_mi(f"hastane_{aktif_karakter}", self._cooldown_sn("hastane_dk")):
                                 self.log(">>> GÖREV: Hastane Kontrolü başlıyor...", "SİSTEM")
                                 hastane = HastaneGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
                                 hastane.baslat()
-                                self.tracker.guncelle("hastane")
+                                self.tracker.guncelle(f"hastane_{aktif_karakter}")
                                 self.log(f"Hastane Kontrolü tamamlandı. Sonraki: {self._cooldown_sn('hastane_dk')//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "gorev":
-                            if mod_aktif("gorev_aktif") and self.tracker.hazir_mi("gorev", self._cooldown_sn("gorev_dk")):
+                            if mod_aktif("gorev_aktif") and self.tracker.hazir_mi(f"gorev_{aktif_karakter}", self._cooldown_sn("gorev_dk")):
                                 self.log(">>> GÖREV: Görevleri Al başlıyor...", "SİSTEM")
                                 from tasks.quest import GorevGorevi
                                 gorev = GorevGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
                                 gorev.baslat()
-                                self.tracker.guncelle("gorev")
+                                self.tracker.guncelle(f"gorev_{aktif_karakter}")
                                 self.log(f"Görevleri Alma tamamlandı. Sonraki: {self._cooldown_sn('gorev_dk')//60} dk sonra.", "UYARI")
                                 self.kurtarma_kontrolu()
 
@@ -816,7 +816,8 @@ class BotMotoru:
         min_level = rss_ayar.get("min_level", 2)
         aktif_hedef = hedef
         aktif_hedef_2 = hedef_2
-        if hedef_2 and random.random() < 0.5:
+        # Dönüşümlü seçimde ana tür zaten rastgele: yer değiştirmek logla ve son_kaynak kaydıyla çelişirdi
+        if rss_ayar.get("tur_secimi", False) and hedef_2 and random.random() < 0.5:
             aktif_hedef, aktif_hedef_2 = hedef_2, hedef
 
         rss = KaynakToplayici(
