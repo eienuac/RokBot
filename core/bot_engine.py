@@ -50,6 +50,7 @@ class BotMotoru:
         from core.adb_client import EmulatorBaglantisi
         self.goz = EkranOkuyucu(port=self.port)
         self.eller = EmulatorBaglantisi(port=self.port)
+        self.eller.goz = self.goz  # ıskalamanın sonucunu görmek için
         self.tracker = CooldownTracker(self.port)
         self.zamanlayici = OyunZamanlayici(self.port)
 
@@ -821,7 +822,8 @@ class BotMotoru:
         rss = KaynakToplayici(
             port=self.port, hedef_kaynak=aktif_hedef, hedef_kaynak_2=aktif_hedef_2,
             stop_event=stop_event, goz=self.goz, eller=self.eller,
-            max_level=max_level, min_level=min_level
+            max_level=max_level, min_level=min_level,
+            ittifak_etiketi=rss_ayar.get("ittifak_etiketi", "")
         )
         # baslat() artık tüm kıtaları kendi içinde gönderiyor ve ilk kaynak biterse hedefler arasında geçiş yapıyor.
         sonuc = rss.baslat()
@@ -877,19 +879,39 @@ class BotMotoru:
             for _ in range(random.randint(1, 3)):
                 self._rastgele_kaydir()
                 rastgele_bekle(0.8, 2.0)
-            self.eller.insansi_tikla(map_btn["x"], map_btn["y"], genislik=35, yukseklik=35)
+            # Şehirde de ara sıra yakınlaştırıp geri uzaklaştırır (haritaya geçiş şehir kamerasını sıfırlar)
+            if random.random() < 0.35:
+                self._yakinlastir_bak()
+            self.eller.insansi_tikla(map_btn["x"], map_btn["y"], genislik=35, yukseklik=35, iskalama=True)
             rastgele_bekle(2.5, 3.5)
             for _ in range(random.randint(1, 4)):
                 self._rastgele_kaydir(uzunluk=(200, 600), sure=(300, 700))
                 rastgele_bekle(1.0, 3.0)
+            if random.random() < 0.4:
+                self._yakinlastir_bak(sehirde=False)
             sehir_btn = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.75, force=True)
             if sehir_btn:
-                self.eller.insansi_tikla(sehir_btn["x"], sehir_btn["y"], genislik=35, yukseklik=35)
+                self.eller.insansi_tikla(sehir_btn["x"], sehir_btn["y"], genislik=35, yukseklik=35, iskalama=True)
                 rastgele_bekle(2.5, 3.5)
         except Exception as e:
             self.log(f"Rastgele davranış hatası: {e}", "GİZLİ")
         finally:
             self._sehre_don_gerekirse()
+
+    def _yakinlastir_bak(self, sehirde=True):
+        """İki parmakla yakınlaştırıp/uzaklaştırıp biraz bakar, sonra yolun bir kısmı kadar geri döner.
+        Şehirde: önce yakınlaştır (varsayılan görünüm en uzak hal; fazla uzaklaştırmak haritaya atlatır).
+        Haritada: önce uzaklaştır (kendi şehrinin üstünde fazla yakınlaştırmak şehre sokar).
+        Kamera tam eski haline dönmez: ardından gelen harita/şehir geçişi şehir kamerasını sıfırlar."""
+        self.log("İnsansı davranış: yakınlaştırıp bakılıyor...", "GİZLİ")
+        merkez = (random.gauss(960, 120), random.gauss(560, 80))
+        araliklar = self.eller.insansi_yakinlastir(sehirde, merkez)
+        if not araliklar:
+            return
+        if random.random() < 0.5:
+            self._rastgele_kaydir(uzunluk=(120, 300), sure=(300, 600))
+        rastgele_bekle(1.0, 3.0)
+        self.eller.insansi_yakinlastir(not sehirde, merkez, araliklar, oran=random.uniform(0.6, 0.85))
 
     def rastgele_menu_etkilesimi(self):
         """Sağ alttaki menüyü açıp bir süre sonra kapatır."""

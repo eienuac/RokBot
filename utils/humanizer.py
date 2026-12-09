@@ -76,6 +76,10 @@ def rastgele_bekle(min_saniye=0.5, max_saniye=1.5, bilgi_ver=False):
             bekleme_suresi += ek_bekleme
             log_yaz(f"Kısa dalgınlık: +{ek_bekleme:.1f}sn", "GİZLİ")
 
+    # Gece ve uzun oturumda oyuncu yavaşlar
+    from utils.dokunma import yorgunluk_carpani
+    bekleme_suresi *= yorgunluk_carpani()
+
     if bilgi_ver:
         log_yaz(f"Rastgele bekleniyor: {bekleme_suresi:.2f} saniye", "BİLGİ")
 

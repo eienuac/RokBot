@@ -5,6 +5,11 @@ import os
 import time
 from utils.logger import log_yaz
 from utils.humanizer import log_normal_suresi
+from utils import dokunma
+
+# Iskalama: yalnızca çağıranın güvenli dediği düğmelerde (iskalama=True) ve kaçırılan nokta düz zeminse.
+# Elmas harcayan düğmelerin yanına asla gitmesin diye varsayılan kapalı.
+ISKALAMA_OLASILIGI = 0.03
 
 
 class EmulatorBaglantisi:
@@ -31,6 +36,8 @@ class EmulatorBaglantisi:
         # Anti-Cheat: Son tıklama konumunu ve sayacını takip et (öğrenme etkisi simülasyonu)
         self._son_buton_id = None
         self._ayni_buton_sayaci = 0
+        # Ekran okuyucu (ıskalamanın sonucunu görmek için); motor bağlar, yoksa ıskalama yapılmaz
+        self.goz = None
 
     OYUN_PAKETI = "com.lilithgame.roc.gp"
 
@@ -66,15 +73,26 @@ class EmulatorBaglantisi:
             return False
 
     def insansi_tikla(self, merkez_x, merkez_y, genislik=0, yukseklik=0, standart_sapma=5,
-                      hizli_mod=False, basili_tut_ms=None):
+                      hizli_mod=False, basili_tut_ms=None, iskalama=False):
         """
         Tıklama: hedef noktası bir kişinin fare alışkanlığı gibi seçilir (_hedef_noktasi),
         önce imleci götürme süresi beklenir (Fitts), sonra dokunulur, sonra doğal bekleme.
+        Yorgunluk (gece, uzun oturum) süreleri uzatır, saçılmayı ve ıskalamayı artırır.
+        iskalama=True: yalnızca yanında elmas/satın alma düğmesi olmayan düğmeler için (harita, arama...).
+        Dönüş: True; ıskalama bir şey açıp geri alınamadıysa False (asıl dokunuş yapılmaz, çağıran kurtarır).
         """
-        sapma_x, sapma_y = self._hedef_noktasi(merkez_x, merkez_y, genislik, yukseklik)
+        dokunma.etkinlik()
+        yorgunluk = dokunma.yorgunluk_carpani()
+
+        if (iskalama and self.goz is not None and not hizli_mod and genislik > 0 and yukseklik > 0
+                and random.random() < ISKALAMA_OLASILIGI * yorgunluk ** 2):
+            if not self._iskala(merkez_x, merkez_y, genislik, yukseklik):
+                return False
+
+        sapma_x, sapma_y = self._hedef_noktasi(merkez_x, merkez_y, genislik, yukseklik, yorgunluk)
 
         # İmleci hedefe götürme süresi (Fitts yasası): uzak ve küçük hedef daha uzun sürer
-        time.sleep(self._hedefe_gitme_suresi(sapma_x, sapma_y, genislik, yukseklik, hizli_mod))
+        time.sleep(self._hedefe_gitme_suresi(sapma_x, sapma_y, genislik, yukseklik, hizli_mod) * yorgunluk)
 
         # sendevent altyapısı (InputManager üzerinden)
         self.input_manager.human_tap(sapma_x, sapma_y, variance=0, hold_time_ms=basili_tut_ms)
@@ -83,7 +101,94 @@ class EmulatorBaglantisi:
         if hizli_mod:
             time.sleep(log_normal_suresi(0.05, 0.15))
         else:
-            time.sleep(log_normal_suresi(0.3, 2.0))
+            time.sleep(log_normal_suresi(0.3, 2.0) * yorgunluk)
+        return True
+
+    def _iskala(self, mx, my, gen, yuk):
+        """Düğmeyi kaçırır: hemen yanındaki düz zemine dokunur, fark edip asıl düğmeye basılır.
+        Kaçırılan dokunuş ekranı değiştirdiyse (bir pencere/seçim açıldı) geri alınır: yeni çıkan kapatma
+        düğmesine ya da uzaktaki düz zemine basılır, ekran eski haline dönene kadar (en çok 3 kez).
+        Dönüş: True = devam (asıl dokunuş yapılabilir), False = ekran eski haline dönmedi."""
+        from utils.navigation import kapatma_butonlari
+        once = self.goz.ekran_goruntusu_al(force=True)
+        im = self.input_manager
+        nokta = dokunma.hedef_yaninda_duz_nokta(once, mx, my, gen, yuk,
+                                                (im.last_x, im.last_y) if im.last_x is not None else None)
+        if not nokta:
+            return True  # yanında düz yer yok: bu sefer ıskalanmaz
+        x, y = nokta
+        time.sleep(self._hedefe_gitme_suresi(x, y, gen, yuk, False))
+        im.human_tap(x, y, variance=0)
+        time.sleep(random.uniform(0.35, 0.8))  # yanlış yere bastığını fark etme
+        sonra = self.goz.ekran_goruntusu_al(force=True)
+        degisim = dokunma.degisim_orani(once, sonra)
+        if degisim < dokunma.DEGISIM_ESIGI:
+            log_yaz(f"Iskalama: düğme kaçırıldı ({x},{y}), tekrar basılıyor.", "GİZLİ", etiket=self.port)
+            return True
+
+        log_yaz(f"Iskalama ekranı değiştirdi (%{degisim * 100:.0f}), geri alınıyor...", "UYARI", etiket=self.port)
+        if self.ekrani_geri_getir(once, kacin=(x, y)):
+            log_yaz("Iskalama geri alındı, devam ediliyor.", "BİLGİ", etiket=self.port)
+            return True
+        log_yaz("Iskalama geri alınamadı: asıl dokunuş yapılmadı, görev kendi kontrolüyle toparlanacak.",
+                "UYARI", etiket=self.port)
+        return False
+
+    def ekrani_geri_getir(self, once, kacin=None, goz=None, deneme=3):
+        """Yanlışlıkla açılan şeyi kapatıp ekranı 'once' görüntüsüne döndürmeye çalışır.
+        Önce yeni çıkan kapatma düğmesine basılır; yoksa açılan şeyin DIŞINDA kalan (once'dan beri değişmemiş)
+        düz zemine dokunulur: haritada açık pencere varken dışarı dokunmak yalnızca onu kapatır.
+        Açılan pencerenin içine (Işınla, İntikal et, satın al...) hiç dokunulmaz. Dönüş: eski hale döndü mü."""
+        from utils.navigation import kapatma_butonlari
+        goz = goz or self.goz
+        if goz is None or once is None:
+            return False
+        klasor = getattr(goz, "template_klasoru", os.path.join("vision", "templates"))
+        for _ in range(deneme):
+            simdi = goz.ekran_goruntusu_al(force=True)
+            if dokunma.degisim_orani(once, simdi) < dokunma.DEGISIM_ESIGI:
+                return True
+            carpi = None
+            for ad in kapatma_butonlari():
+                yol = os.path.join(klasor, ad)
+                bulunan = dokunma.sablon_var_mi(simdi, yol)
+                if bulunan and not dokunma.sablon_var_mi(once, yol):
+                    carpi = bulunan
+                    break
+            hedef = (carpi["x"], carpi["y"]) if carpi else dokunma.duz_nokta(simdi, uzak_dur=kacin, once=once)
+            if not hedef:
+                return False
+            time.sleep(self._hedefe_gitme_suresi(hedef[0], hedef[1], 30, 30, False))
+            self.input_manager.human_tap(hedef[0], hedef[1], variance=2)
+            time.sleep(random.uniform(0.9, 1.4))
+        return dokunma.degisim_orani(once, goz.ekran_goruntusu_al(force=True)) < dokunma.DEGISIM_ESIGI
+
+    def insansi_yakinlastir(self, yakinlastir=True, merkez=None, araliklar=None, oran=1.0):
+        """İki parmakla yakınlaştırır ya da uzaklaştırır.
+        araliklar: önceki hareketin (kisa, uzun) parmak aralıkları; oran<1 ile geri dönüş o yolun bir kısmı kadar olur.
+        RoK'ta şehrin varsayılan görünümü en uzak hal (fazla uzaklaştırınca haritaya geçer), haritada kendi şehrinin
+        üstünde yakınlaştırınca şehre girer: geri dönüşler bu yüzden kısmi yapılır. Dönüş: (kisa, uzun) ya da None."""
+        cx, cy = merkez or (random.gauss(960, 120), random.gauss(560, 80))
+        cx, cy = min(1500, max(420, cx)), min(800, max(330, cy))
+        kisa, uzun = araliklar or (random.uniform(190, 260), random.uniform(330, 460))
+        uzun_bu = kisa + (uzun - kisa) * oran
+        ilk, son = (kisa, uzun_bu) if yakinlastir else (uzun_bu, kisa)
+        dokunma.etkinlik()
+        time.sleep(log_normal_suresi(0.3, 1.0))
+        sonuc = self.input_manager.human_pinch(cx, cy, ilk, son)
+        time.sleep(log_normal_suresi(0.6, 1.4) * dokunma.yorgunluk_carpani())
+        return (kisa, uzun) if sonuc else None
+
+    def bosa_dokun(self, img=None, adet=None):
+        """Yükleme beklerken sabırsızlıkla boş yere dokunma (düz zemine; yoksa hiç dokunmaz)."""
+        if img is None and self.goz is not None:
+            img = self.goz.ekran_goruntusu_al(force=True)
+        for _ in range(adet or random.choice((1, 1, 2))):
+            nokta = dokunma.duz_nokta(img)
+            if not nokta:
+                return
+            self.input_manager.human_tap(nokta[0], nokta[1], variance=3)
+            time.sleep(random.uniform(0.15, 0.6))
 
     def _el_aliskanligi(self):
         """Bu hesabı oynayan "kişinin" fare alışkanlığı: düğmelere hep biraz aynı yöne kayarak basar.
@@ -97,7 +202,7 @@ class EmulatorBaglantisi:
             self._aliskanlik_gunu = time.strftime("%Y-%m-%d")
         return self._aliskanlik
 
-    def _hedef_noktasi(self, merkez_x, merkez_y, genislik, yukseklik):
+    def _hedef_noktasi(self, merkez_x, merkez_y, genislik, yukseklik, yorgunluk=1.0):
         """Dokunulacak nokta. Ders kitabı gibi merkez etrafında simetrik bir dağılım yerine:
         - kişisel sapma: bu hesapta düğmelere hep biraz aynı tarafa basılır,
         - yön etkisi: imleç nereden geliyorsa saçılma o yönde uzar (hareket yönünde ~1.35 kat, dikinde ~0.8),
@@ -105,6 +210,8 @@ class EmulatorBaglantisi:
         - öğrenme: aynı düğmeye art arda basarken saçılma daralır."""
         olcu = genislik > 0 and yukseklik > 0
         sx, sy = (genislik * 0.18, yukseklik * 0.18) if olcu else (10.0, 10.0)
+        # Yorgun el daha dağınık basar
+        sx, sy = sx * (1 + (yorgunluk - 1) * 0.6), sy * (1 + (yorgunluk - 1) * 0.6)
 
         buton_id = f"{merkez_x}_{merkez_y}"
         if buton_id == self._son_buton_id:
@@ -170,6 +277,7 @@ class EmulatorBaglantisi:
             return int(round(min(1910, max(10, x)))), int(round(min(1070, max(10, y))))
         x1, y1 = sinir(x1 + ox, y1 + oy)
         x2, y2 = sinir(x2 + ox + ex, y2 + oy + ey)
+        dokunma.etkinlik()
         self.input_manager.human_swipe(x1, y1, x2, y2, duration_ms=duration_ms)
         # Kaydırma sonrası insani bekleme
-        time.sleep(log_normal_suresi(0.8, 1.5))
+        time.sleep(log_normal_suresi(0.8, 1.5) * dokunma.yorgunluk_carpani())

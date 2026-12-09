@@ -127,6 +127,11 @@ class BotApp(ctk.CTk):
         w["rss_min"] = ctk.CTkEntry(r3, width=45); w["rss_min"].pack(side="left", padx=2)
         ctk.CTkLabel(r3, text="Max:", width=35).pack(side="left")
         w["rss_max"] = ctk.CTkEntry(r3, width=45); w["rss_max"].pack(side="left", padx=2)
+        # İttifak etiketi: yazılırsa kaynaklar o ittifakın arazisinden seçilir (toplama hızı bonusu). Boşsa kapalı.
+        # Karakterler farklı ittifaklardaysa virgülle birden fazla yazılabilir.
+        ctk.CTkLabel(r3, text="İttifak arazisi:", width=95).pack(side="left", padx=(10, 0))
+        w["ittifak_etiketi"] = ctk.CTkEntry(r3, width=90, placeholder_text="etiket (boş=kapalı)")
+        w["ittifak_etiketi"].pack(side="left", padx=2)
 
         # ═══════════════════════════════════════
         #  KARAKTER SEÇİMİ + PROFİL YÖNETİMİ
@@ -807,6 +812,7 @@ class BotApp(ctk.CTk):
                 "min_level":      self._w_int(w["rss_min"], 2),
                 "max_level":      self._w_int(w["rss_max"], 5),
                 "tur_secimi":     bool(w["tur_secimi"].get()),
+                "ittifak_etiketi": w["ittifak_etiketi"].get().strip(),
             },
             "bina_koordinatlari": self._bina_koord_yukle(port),
             "barbar_level": barbar_level,
@@ -837,6 +843,9 @@ class BotApp(ctk.CTk):
                 w["tur_secimi"].select()
             else:
                 w["tur_secimi"].deselect()
+            w["ittifak_etiketi"].delete(0, "end")
+            if rss_a.get("ittifak_etiketi"):
+                w["ittifak_etiketi"].insert(0, rss_a["ittifak_etiketi"])
             
             # Port yüklendikten sonra profilleri yükle (karakter bazlı ayarlar otomatik gelir)
             yukle_fn = w.get("_profilleri_yukle")

@@ -419,12 +419,13 @@ class EkranOkuyucu:
         except:
             return ""
 
-    def bolgesel_yazi_oku(self, x1, y1, x2, y2, lang='tur'):
+    def bolgesel_yazi_oku(self, x1, y1, x2, y2, lang='tur', img=None):
         """
         Ekranın belirli bir bölgesini kırparak OCR yapar.
         Belediye Binası gereksinimlerini okumak için kullanılır.
+        img: verilirse yeni ekran görüntüsü alınmaz, bu görüntü okunur (aynı karedeki birkaç satır için).
         """
-        anlik_ekran = self.ekran_goruntusu_al()
+        anlik_ekran = img if img is not None else self.ekran_goruntusu_al()
         if anlik_ekran is None: return ""
 
         # Bölgeyi kırp [y1:y2, x1:x2]

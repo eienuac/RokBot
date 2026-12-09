@@ -349,6 +349,69 @@ class InputManager:
         self.last_x, self.last_y = sx, sy
 
     # ------------------------------------------------------------------
+    # İki parmakla yakınlaştırma
+    # ------------------------------------------------------------------
+    def human_pinch(self, cx, cy, ilk_aralik, son_aralik, duration_ms=None):
+        """İki parmakla yakınlaştırma/uzaklaştırma (son_aralik > ilk_aralik: yakınlaştır).
+        Çok dokunuşlu protokol B: parmaklar SLOT 0 ve 1'de. Gerçek el gibi:
+        - ikinci parmak birinciden 1-3 kare sonra değer, kalkarken de biri önce kalkar
+        - parmak ekseni rastgele açılı, merkez hareket boyunca hafifçe kayar, iki parmak tam simetrik açılmaz
+        - aralık minimum-sarsıntı profiliyle değişir (~60 Hz)
+        Son karede SLOT 0 seçili bırakılır: tek parmak kareleri SLOT göndermediği için yuva 0'da kalmalı."""
+        if self.protocol != "MT":
+            return False
+        sure = max(0.25, (duration_ms or random.randint(380, 750)) / 1000.0)
+        aci = random.uniform(0, math.pi)
+        ux, uy = math.cos(aci), math.sin(aci)
+        kayma_x, kayma_y = random.gauss(0, 18), random.gauss(0, 18)
+        oran0 = random.uniform(0.42, 0.58)  # 0. parmağın aralıktaki payı (tam simetrik değil)
+
+        def parmaklar(u, titreme=True):
+            d = ilk_aralik + (son_aralik - ilk_aralik) * u
+            mx, my = cx + kayma_x * u, cy + kayma_y * u
+            p0 = (mx - ux * d * oran0, my - uy * d * oran0)
+            p1 = (mx + ux * d * (1 - oran0), my + uy * d * (1 - oran0))
+            if titreme:
+                p0 = (p0[0] + random.gauss(0, 0.4), p0[1] + random.gauss(0, 0.4))
+                p1 = (p1[0] + random.gauss(0, 0.4), p1[1] + random.gauss(0, 0.4))
+            return self._coord_to_abs(*p0), self._coord_to_abs(*p1)
+
+        basinc = [(3, 58, 1)] if self.max_basinc else []
+        (a0, b0), (a1, b1) = parmaklar(0.0, titreme=False)
+        plan = [(0.0, [(3, 47, 0), (3, 57, self._next_tracking_id()), (1, self.btn_code, 1)] + basinc +
+                 [(3, 53, a0), (3, 54, b0)])]
+        bekleyen = sum(self._kare_araligi() for _ in range(random.randint(1, 3)))
+        plan.append((bekleyen, [(3, 47, 1), (3, 57, self._next_tracking_id())] + basinc + [(3, 53, a1), (3, 54, b1)]))
+        bekleyen = min(0.12, max(0.02, random.lognormvariate(math.log(0.05), 0.4)))
+        konum = [(a0, b0), (a1, b1)]
+        t = tau = 0.0
+        while tau < 1.0:
+            dt = self._kare_araligi()
+            t += dt
+            bekleyen += dt
+            tau = min(1.0, t / sure)
+            u = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5
+            yeni = parmaklar(u, titreme=tau < 1.0)
+            olaylar = []
+            for slot in (0, 1):
+                kare = self._hareket_karesi(yeni[slot][0], yeni[slot][1], konum[slot])
+                if kare:
+                    olaylar += [(3, 47, slot)] + kare
+                    konum[slot] = yeni[slot]
+            if olaylar:
+                plan.append((bekleyen, olaylar))
+                bekleyen = 0.0
+        # Önce bir parmak kalkar, 1-2 kare sonra diğeri; son seçili yuva 0
+        ilk_kalkan = random.choice((0, 1))
+        plan.append((bekleyen + random.uniform(0.05, 0.14), [(3, 47, ilk_kalkan), (3, 57, -1)]))
+        son = [(3, 47, 1 - ilk_kalkan), (3, 57, -1), (1, self.btn_code, 0)]
+        if 1 - ilk_kalkan != 0:
+            son.append((3, 47, 0))
+        plan.append((sum(self._kare_araligi() for _ in range(random.randint(1, 2))), son))
+        self._oynat(plan)
+        return True
+
+    # ------------------------------------------------------------------
     # Kaydırma
     # ------------------------------------------------------------------
     def human_swipe(self, x1, y1, x2, y2, duration_ms=None):

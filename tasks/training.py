@@ -40,7 +40,7 @@ class EgitimGorevi:
         if q_koord:
             self.log("Q butonu bulundu, tıklanıyor...", "EYLEM")
             self.eller.insansi_tikla(merkez_x=q_koord["x"], merkez_y=q_koord["y"],
-                                     genislik=q_koord.get("w", 0), yukseklik=q_koord.get("h", 0))
+                                     genislik=q_koord.get("w", 0), yukseklik=q_koord.get("h", 0), iskalama=True)
             rastgele_bekle(1.5, 2.0)
             self.birim_egitimi_bolumunu_ac()
         else:
