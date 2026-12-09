@@ -51,6 +51,12 @@ class BotApp(ctk.CTk):
         self.geri_cagir_suruyor = set()
         self.seviye_okuma_suruyor = set()
         self._telegram_yukle()
+        # Uzak panel ajanı (rokbot-panel.vercel.app): her hesap için arka planda durum gönderir, komut alır
+        try:
+            from gozetim.uzak import arayuzde_baslat
+            arayuzde_baslat(self, [(i, w["port"].get().strip()) for i, w in self.hesap_tablari.items()])
+        except Exception as e:
+            log_yaz(f"Uzak panel ajanı başlatılamadı: {e}", "HATA")
         try:
             from web_server import start_web_server
             start_web_server()
@@ -148,6 +154,11 @@ class BotApp(ctk.CTk):
                 for d in os.listdir("."):
                     if d.startswith(f"char_state_{port}_") and d.endswith(".json"):
                         profiller.append(d.replace(f"char_state_{port}_", "").replace(".json", ""))
+                # Profil = oyundaki karakter: profil resmi (karakter_pp) olmayan artık profilleri gösterme
+                pp_klasoru = os.path.join("vision", "templates", "karakter_pp")
+                gercek = {os.path.splitext(f)[0] for f in os.listdir(pp_klasoru) if f.lower().endswith(".png")}                     if os.path.isdir(pp_klasoru) else set()
+                if gercek and any(p in gercek for p in profiller):
+                    profiller = [p for p in profiller if p in gercek]
             except: pass
             
             if not profiller:

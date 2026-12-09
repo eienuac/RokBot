@@ -2,7 +2,9 @@
 Uzak panel ajanı: botun durumunu web paneline gönderir, panelden gelen komutları uygular.
 Bottan ayrı çalışır; bot kapalıyken de çalıştığı için panelden yeniden başlatılabilir.
 
-Kullanım:  venv\\Scripts\\python.exe -X utf8 gozetim\\uzak.py [port]
+Kullanım:
+- Arayüzle (baslat.bat): gui.py ajanı kendiliğinden başlatır, ayrıca bir şey açmaya gerek yok.
+- Arayüzsüz gözetimli çalıştırmada: venv\\Scripts\\python.exe -X utf8 gozetim\\uzak.py [port]
 Ayar: web_ayar.json (url, anahtar) — toplama raporlarıyla aynı dosya.
 
 Gönderilenler: bot çalışıyor mu, aktif karakter, son eylem, mola/uyku, karakterlerin modülleri ve
@@ -23,7 +25,6 @@ from datetime import datetime, timedelta
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KOK)
-os.chdir(KOK)
 
 from utils.web_gonder import _ayar  # noqa: E402
 
@@ -132,14 +133,23 @@ def son_eylem(satirlar, log_zamani):
     return None
 
 
+def gercek_karakterler():
+    """Oyunda tanınan karakterler: vision/templates/karakter_pp/<ad>.png"""
+    return {os.path.splitext(f)[0] for f in os.listdir(os.path.join(KOK, "vision", "templates", "karakter_pp"))
+            if f.lower().endswith(".png")} if os.path.isdir(os.path.join(KOK, "vision", "templates", "karakter_pp")) else set()
+
+
 def karakterler(port):
-    hesap = next((h for h in (json_oku("settings.json", {}) or {}).get("accounts", [])
+    hesap = next((h for h in (json_oku(os.path.join(KOK, "settings.json"), {}) or {}).get("accounts", [])
                   if str(h.get("port")) == str(port)), {})
     genel = hesap.get("moduller", {})
-    aktif = (json_oku(f"character_state_{port}.json", {}) or {}).get("aktif_karakter")
+    aktif = (json_oku(os.path.join(KOK, f"character_state_{port}.json"), {}) or {}).get("aktif_karakter")
+    gercek = gercek_karakterler()
     liste = []
-    for yol in sorted(glob.glob(f"char_state_{port}_*.json")):
+    for yol in sorted(glob.glob(os.path.join(KOK, f"char_state_{port}_*.json"))):
         ad = os.path.basename(yol)[len(f"char_state_{port}_"):-5]
+        if gercek and ad not in gercek:
+            continue
         v = json_oku(yol, {}) or {}
         ozel = v.get("moduller", {})
         moduller = {}
@@ -177,19 +187,119 @@ def sorun_durumu():
     return simdiki, gecmis[-30:]
 
 
-def durum_topla(port, aralik):
-    satirlar, log_zamani = log_kuyrugu()
-    pid = bot_pid()
+class DosyaKaynagi:
+    """Arayüzsüz çalıştırma (gozetim/bot_calistir.py): bot.pid, bot.log ve DUR dosyası üzerinden."""
+
+    def __init__(self, port):
+        self.port = str(port)
+
+    def calisiyor(self):
+        return bot_pid() is not None
+
+    def durduruluyor(self):
+        return self.calisiyor() and os.path.exists(DUR_DOSYASI)
+
+    def uzaktan_durduruldu(self):
+        return os.path.exists(UZAKTAN_DURDURULDU)
+
+    def loglar(self):
+        return log_kuyrugu()
+
+    def durdur(self):
+        if not self.calisiyor():
+            return "Bot zaten çalışmıyor."
+        open(UZAKTAN_DURDURULDU, "w").close()
+        open(DUR_DOSYASI, "w").close()
+        return "Durdurma isteği bota iletildi (elindeki işi bitirince durur)."
+
+    def baslat(self):
+        if self.calisiyor():
+            return "Bot zaten çalışıyor."
+        for yol in (DUR_DOSYASI, UZAKTAN_DURDURULDU):
+            if os.path.exists(yol):
+                os.remove(yol)
+        bayrak = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
+        with open(LOG, "a", encoding="utf-8") as log:
+            subprocess.Popen([PYTHON, "-u", os.path.join(GOZETIM, "bot_calistir.py"), self.port],
+                             cwd=KOK, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
+                             creationflags=bayrak, close_fds=True)
+        for _ in range(20):
+            time.sleep(1)
+            if self.calisiyor():
+                return "Bot başlatıldı."
+        return "Başlatma komutu verildi ama bot.pid oluşmadı; logları kontrol et."
+
+
+class ArayuzKaynagi:
+    """Arayüz (gui.py) içinde: botu arayüzün kendi Başlat/Durdur işlevleriyle yönetir,
+    logları utils.logger'ın bellekteki son satırlarından alır."""
+
+    def __init__(self, uygulama, idx, port):
+        self.app, self.idx, self.port = uygulama, idx, str(port)
+        self._uzaktan = False
+
+    def _kayit(self):
+        return self.app.bot_threads.get(self.idx)
+
+    def calisiyor(self):
+        k = self._kayit()
+        return bool(k and k["thread"].is_alive())
+
+    def durduruluyor(self):
+        k = self._kayit()
+        return self.calisiyor() and k["stop_event"].is_set()
+
+    def uzaktan_durduruldu(self):
+        return self._uzaktan and not self.calisiyor()
+
+    def loglar(self):
+        from utils.logger import SON_LOGLAR
+        etiket = f"({self.port})] ["
+        satirlar, son = [], None
+        for zaman, metin in list(SON_LOGLAR):
+            # Bu hesabın satırları + hesaba bağlı olmayan genel satırlar
+            if etiket in metin or not re.match(r"^\[[^\]]*\] \[[^\]]*\] \[", metin):
+                satirlar.append(metin)
+                son = zaman
+        return satirlar[-LOG_SATIRI:], son
+
+    def _arayuzde(self, islev):
+        # Tkinter yalnızca kendi iş parçacığından çağrılabilir
+        self.app.after(0, lambda: islev(self.idx))
+
+    def durdur(self):
+        if not self.calisiyor():
+            return "Bot zaten çalışmıyor."
+        self._uzaktan = True
+        self._arayuzde(self.app.botu_durdur)
+        return "Durdurma isteği bota iletildi (elindeki işi bitirince durur)."
+
+    def baslat(self):
+        if self.calisiyor():
+            return "Bot zaten çalışıyor."
+        self._uzaktan = False
+        self._arayuzde(self.app.botu_baslat)
+        for _ in range(15):
+            time.sleep(1)
+            if self.calisiyor():
+                return "Bot başlatıldı."
+        return "Başlatma komutu verildi ama bot başlamadı; arayüzdeki logları kontrol et."
+
+
+def durum_topla(kaynak, aralik):
+    port = kaynak.port
+    satirlar, log_zamani = kaynak.loglar()
+    calisiyor = kaynak.calisiyor()
     liste, aktif = karakterler(port)
     simdiki, gecmis = sorun_durumu()
     return {
-        "calisiyor": pid is not None,
-        "durduruluyor": pid is not None and os.path.exists(DUR_DOSYASI),
-        "uzaktan_durduruldu": os.path.exists(UZAKTAN_DURDURULDU),
+        "calisiyor": calisiyor,
+        "durduruluyor": kaynak.durduruluyor(),
+        "uzaktan_durduruldu": kaynak.uzaktan_durduruldu(),
         "aktif_karakter": aktif,
         "son_eylem": son_eylem(satirlar, log_zamani),
         "son_log": log_zamani,
-        "mola": mola_bilgisi(satirlar, log_zamani) if pid else None,
+        "mola": mola_bilgisi(satirlar, log_zamani) if calisiyor else None,
         "karakterler": liste,
         "loglar": satirlar,
         "sorun": simdiki,
@@ -199,35 +309,18 @@ def durum_topla(port, aralik):
     }
 
 
-def komut_uygula(port, k):
+def komut_uygula(kaynak, k):
+    port = kaynak.port
     komut, arg = k.get("komut"), k.get("arg") or {}
     if komut == "durdur":
-        if not bot_pid():
-            return "Bot zaten çalışmıyor."
-        open(UZAKTAN_DURDURULDU, "w").close()
-        open(DUR_DOSYASI, "w").close()
-        return "Durdurma isteği bota iletildi (elindeki işi bitirince durur)."
+        return kaynak.durdur()
     if komut == "baslat":
-        if bot_pid():
-            return "Bot zaten çalışıyor."
-        for yol in (DUR_DOSYASI, UZAKTAN_DURDURULDU):
-            if os.path.exists(yol):
-                os.remove(yol)
-        bayrak = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
-        with open(LOG, "a", encoding="utf-8") as log:
-            subprocess.Popen([PYTHON, "-u", os.path.join(GOZETIM, "bot_calistir.py"), str(port)],
-                             cwd=KOK, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             creationflags=bayrak, close_fds=True)
-        for _ in range(20):
-            time.sleep(1)
-            if bot_pid():
-                return "Bot başlatıldı."
-        return "Başlatma komutu verildi ama bot.pid oluşmadı; logları kontrol et."
+        return kaynak.baslat()
     if komut == "modul":
         karakter, modul, deger = arg.get("karakter"), arg.get("modul"), arg.get("deger")
         if modul not in MODULLER or not isinstance(deger, bool) or not re.fullmatch(r"[\w.-]{1,40}", str(karakter)):
             return "Geçersiz modül komutu."
-        yol = f"char_state_{port}_{karakter}.json"
+        yol = os.path.join(KOK, f"char_state_{port}_{karakter}.json")
         if not os.path.exists(yol):
             return f"{karakter} karakter dosyası yok."
         veri = json_oku(yol, {}) or {}
@@ -271,8 +364,8 @@ def yavas_bekle(ayar, sure, son_sinyal):
     return son_sinyal, False
 
 
-def main():
-    port = sys.argv[1] if len(sys.argv) > 1 else "5555"
+def calistir(kaynak):
+    """Ajan döngüsü: durumu gönderir, komutları uygular. Hiç bitmez, hata yutar."""
     tamamlanan = []
     aralik = HIZLI_SN
     hata_sayisi = 0
@@ -285,13 +378,13 @@ def main():
             time.sleep(60)
             continue
         try:
-            yanit = gonder(ayar, port, durum_topla(port, aralik), tamamlanan)
+            yanit = gonder(ayar, kaynak.port, durum_topla(kaynak, aralik), tamamlanan)
             tamamlanan = []
             hata_sayisi = 0
             komutlar = yanit.get("komutlar") or []
             for k in komutlar:
                 try:
-                    sonuc = komut_uygula(port, k)
+                    sonuc = komut_uygula(kaynak, k)
                 except Exception as e:
                     sonuc = f"Hata: {e}"
                 tamamlanan.append({"id": k.get("id"), "sonuc": sonuc})
@@ -305,6 +398,24 @@ def main():
             son_sinyal, _ = yavas_bekle(ayar, aralik, son_sinyal)
         else:
             time.sleep(aralik)
+
+
+def arayuzde_baslat(uygulama, hesaplar):
+    """gui.py'den çağrılır: hesaplar = [(idx, port), ...]. Her hesap için arka planda bir ajan açar.
+    web_ayar.json yoksa hiçbir şey yapmaz."""
+    import threading
+    if not _ayar():
+        return
+    for idx, port in hesaplar:
+        if port:
+            threading.Thread(target=calistir, args=(ArayuzKaynagi(uygulama, idx, port),),
+                             daemon=True, name=f"uzak-ajan-{port}").start()
+
+
+def main():
+    os.chdir(KOK)
+    port = sys.argv[1] if len(sys.argv) > 1 else "5555"
+    calistir(DosyaKaynagi(port))
 
 
 if __name__ == "__main__":

@@ -191,11 +191,15 @@ export default function DurumPaneli() {
               {k.aktif && <span className="etiket-rozet">Aktif</span>}
             </div>
             <dl className="bilgiler">
-              <dt>Son 24 saat</dt><dd>{son24[k.ad] ? kisalt(son24[k.ad]) : "—"}</dd>
-              <dt>Eğitim</dt><dd>{k.moduller.egitim_aktif ? zamanlayici(k.egitim_sonraki, an) : "kapalı"}</dd>
-              <dt>Toplama</dt><dd>{k.moduller.rss_aktif ? zamanlayici(k.rss_sonraki, an) : "kapalı"}</dd>
-              {k.moduller.bina_aktif && <><dt>İnşaat</dt><dd>{zamanlayici(k.insaat_sonraki, an)}</dd></>}
-              <dt>Rapor okuma</dt><dd>{k.rapor_son_okuma ? goreli(k.rapor_son_okuma * 1000 - an) : "—"}</dd>
+              {[
+                ["Son 24 saat", son24[k.ad] ? kisalt(son24[k.ad]) : null],
+                ["Eğitim", k.moduller.egitim_aktif && k.egitim_sonraki ? zamanlayici(k.egitim_sonraki, an) : null],
+                ["Toplama", k.moduller.rss_aktif && k.rss_sonraki ? zamanlayici(k.rss_sonraki, an) : null],
+                ["İnşaat", k.moduller.bina_aktif && k.insaat_sonraki ? zamanlayici(k.insaat_sonraki, an) : null],
+                ["Rapor okuma", k.rapor_son_okuma ? goreli(k.rapor_son_okuma * 1000 - an) : null],
+              ].filter(([, deger]) => deger).map(([ad, deger]) => (
+                <div key={ad} className="bilgi"><dt>{ad}</dt><dd>{deger}</dd></div>
+              ))}
             </dl>
             <div className="moduller">
               {MODULLER.map(([anahtar, ad]) => {

@@ -1,6 +1,10 @@
 import datetime
+import time
+from collections import deque
 
 CALLBACKS = []
+# Son log satırları (zaman, metin): uzak panel ajanı arayüz modunda logları buradan okur
+SON_LOGLAR = deque(maxlen=3000)
 
 def gui_icin_dinleyici_ekle(callback_fonksiyonu):
     """GUI'nin logları canlı izleyebilmesi için fonksiyon bağlar."""
@@ -16,7 +20,11 @@ def log_yaz(mesaj, tur="BİLGİ", etiket=None):
     prefix = f"[{etiket}] " if etiket else ""
     tam_metin = f"[{su_an}] {prefix}[{tur}] -> {mesaj}"
     
-    print(tam_metin)
+    SON_LOGLAR.append((time.time(), tam_metin))
+    try:
+        print(tam_metin)
+    except Exception:
+        pass
 
     for callback in CALLBACKS:
         try:
