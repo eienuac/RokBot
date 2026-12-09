@@ -218,6 +218,9 @@ def raporlari_oku(goz, eller, log, port, karakter, max_kaydirma=12):
 
         if yeni:
             kayitlari_yaz(port, karakter, yeni)
+            from utils.web_gonder import kayitlari_gonder
+            okunma = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            kayitlari_gonder(port, karakter, [{**k, "okunma": okunma} for k in yeni], log)
             toplam = sum(k["toplam"] for k in yeni)
             log(f"📬 {len(yeni)} yeni toplama kaydı kaydedildi ({toplam:,} kaynak).".replace(",", "."), "BAŞARILI")
         else:

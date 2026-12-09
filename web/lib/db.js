@@ -1,0 +1,33 @@
+import { neon } from "@neondatabase/serverless";
+
+let _sql;
+export function sql() {
+  if (!_sql) {
+    const url = process.env.DATABASE_URL || process.env.POSTGRES_URL;
+    if (!url) throw new Error("DATABASE_URL ortam değişkeni yok");
+    _sql = neon(url);
+  }
+  return _sql;
+}
+
+let tabloHazir = false;
+export async function tabloyuHazirla() {
+  if (tabloHazir) return;
+  await sql()`
+    CREATE TABLE IF NOT EXISTS toplama (
+      id BIGSERIAL PRIMARY KEY,
+      port TEXT NOT NULL,
+      karakter TEXT NOT NULL,
+      zaman TIMESTAMP NOT NULL,
+      seviye INT,
+      kaynak TEXT,
+      x INT,
+      y INT,
+      miktar BIGINT NOT NULL,
+      bonus BIGINT NOT NULL DEFAULT 0,
+      toplam BIGINT NOT NULL,
+      okunma TIMESTAMP,
+      UNIQUE (port, karakter, zaman, x, y)
+    )`;
+  tabloHazir = true;
+}
