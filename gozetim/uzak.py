@@ -220,9 +220,13 @@ class DosyaKaynagi:
                 os.remove(yol)
         bayrak = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED | NEW_PROCESS_GROUP | NO_WINDOW
         with open(LOG, "a", encoding="utf-8") as log:
-            subprocess.Popen([PYTHON, "-u", os.path.join(GOZETIM, "bot_calistir.py"), self.port],
-                             cwd=KOK, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL,
-                             creationflags=bayrak, close_fds=True)
+            komut = [PYTHON, "-u", os.path.join(GOZETIM, "bot_calistir.py"), self.port]
+            secenek = dict(cwd=KOK, stdout=log, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, close_fds=True)
+            try:
+                # BREAKAWAY_FROM_JOB: ajan kapanınca/yeniden başlatılınca bot onunla birlikte kapanmasın
+                subprocess.Popen(komut, creationflags=bayrak | 0x01000000, **secenek)
+            except OSError:
+                subprocess.Popen(komut, creationflags=bayrak, **secenek)
         for _ in range(20):
             time.sleep(1)
             if self.calisiyor():
