@@ -265,6 +265,10 @@ class EgitimGorevi:
                 return None
 
             en_kisa = min(sureler)
+            if bosta:
+                # Boşta/tamamlanmış bina kaldıysa (bu turda eğitilemedi) ilk bitişi beklemeden kısa süre sonra tekrar bak:
+                # yoksa bina saatlerce boş kalıyordu
+                en_kisa = min(en_kisa, random.randint(10 * 60, 20 * 60))
             pay = random.randint(20, 60)  # boşa bekleme yok: bitişin hemen ardından
             self.sonraki_kontrol = time.time() + en_kisa + pay
             ek = f", {bosta} bina boşta/tamamlanmış" if bosta else ""
