@@ -31,6 +31,22 @@ class EgitimGorevi:
         self.goz.ekran_goruntusu_al(force=True)
         return self.goz.ekranda_resim_bul(template, threshold=threshold)
 
+    # Bina menüsündeki eğit simgeleri (kışla/okçuluk/ahır/kuşatma)
+    EGIT_IKONLARI = [
+        "egit_ikon_kisla.png",
+        "egit_ikon_okculuk.png",
+        "egit_ikon_ahir.png",
+        "egit_ikon_kusatma.png",
+        "egit_ikon_kisla2.png",
+        "egit_ikon_okculuk2.png",
+        "egit_ikon_ahir2.png",
+        # Eski bina menüsü butonları (ör. eiennn'de kuşatma simgesi mancınık, egit_ikon_kusatma tutmuyor)
+        "kilic_buton.png",
+        "yay_buton.png",
+        "suvari_buton.png",
+        "kocbasi_buton.png",
+    ]
+
     def baslat(self):
         self.log("--- ASKER EĞİTİM PROTOKOLÜ BAŞLADI ---")
         if self.stop_kontrol(): return
@@ -55,13 +71,8 @@ class EgitimGorevi:
             "kocbasi_tamamlandi.png",
         ]
 
-        # Asker tipi butonları (eğitim menüsünde hangi birliği seçeceğiz)
-        tum_butonlar = [
-            "kilic_buton.png",
-            "yay_buton.png",
-            "suvari_buton.png",
-            "kocbasi_buton.png",
-        ]
+        # Bina menüsündeki eğit simgeleri (eski kilic/yay/suvari/kocbasi şablonları artık tutmuyor)
+        tum_butonlar = self.EGIT_IKONLARI
 
         # 2. Birden fazla tamamlanan asker olabileceği için döngüye alıyoruz
         tur = 0
@@ -132,7 +143,7 @@ class EgitimGorevi:
             for bina_denemesi in range(3):
                 for btn_resim in tum_butonlar:
                     if self.stop_kontrol(): break
-                    koordinat = self.fresh_bul(btn_resim, threshold=0.7)
+                    koordinat = self.fresh_bul(btn_resim, threshold=0.8)
                     if koordinat:
                         buton_koordinat = koordinat
                         buton_resim = btn_resim
@@ -160,7 +171,10 @@ class EgitimGorevi:
                 if self.stop_kontrol(): break
 
                 # --- Eğit butonunu bul ve tıkla ---
-                egit_koordinat = self.fresh_bul("egit_buton.png", threshold=0.7)
+                # Dikkat: Yanındaki ANINDA butonu elmas harcar, sadece EĞİT şablonuna basılır.
+                egit_koordinat = self.fresh_bul("egit_butonu_2.png", threshold=0.8)
+                if not egit_koordinat:
+                    egit_koordinat = self.fresh_bul("egit_buton.png", threshold=0.7)
                 if egit_koordinat:
                     self.log("Eğit butonu bulundu, tıklanıyor...", "BAŞARILI")
                     self.eller.insansi_tikla(merkez_x=egit_koordinat["x"], merkez_y=egit_koordinat["y"],
@@ -306,20 +320,7 @@ class EgitimGorevi:
         Akış: Boşta satırına tıkla -> kamera binaya gider -> eğit simgesine tıkla -> EĞİT butonuna bas.
         Not: 'Boşta' yazısı İnşa Kuyruklarında da var, bu yüzden sadece 'Birim İyileştirme' başlığının üstündekiler sayılır.
         """
-        egit_ikonlari = [
-            "egit_ikon_kisla.png",
-            "egit_ikon_okculuk.png",
-            "egit_ikon_ahir.png",
-            "egit_ikon_kusatma.png",
-            "egit_ikon_kisla2.png",
-            "egit_ikon_okculuk2.png",
-            "egit_ikon_ahir2.png",
-            # Ana akıştaki bina menüsü butonları (ör. eiennn'de kuşatma simgesi mancınık, egit_ikon_kusatma tutmuyor)
-            "kilic_buton.png",
-            "yay_buton.png",
-            "suvari_buton.png",
-            "kocbasi_buton.png",
-        ]
+        egit_ikonlari = self.EGIT_IKONLARI
         denenen_satirlar = []  # Başarısız olan satırları tekrar denememek için (y koordinatı)
         egitilen = 0
 
