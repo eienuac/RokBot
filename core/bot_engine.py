@@ -2,7 +2,8 @@ import time
 import random
 
 from utils.logger import log_yaz
-from utils.humanizer import rastgele_bekle, log_normal_suresi
+from utils.humanizer import rastgele_bekle, log_normal_suresi, tepki_gecikmesi
+from utils.aktiflik import Sayac
 from utils.cooldown_tracker import CooldownTracker
 from utils.scheduler import OyunZamanlayici
 from tasks.rss import KaynakToplayici
@@ -127,6 +128,39 @@ class BotMotoru:
                     if en_iyi is None or kalan < en_iyi[1]:
                         en_iyi = (ad, kalan)
         return en_iyi
+
+    def _bilinmeyen_karakterler(self, aktif):
+        """Eğitim bitişi ya da kıta dönüşü bilinmeyen diğer karakterler (sıradan karakter döngüsüyle ziyaret edilir)."""
+        klasor = os.path.join("vision", "templates", "karakterler")
+        try:
+            adlar = [os.path.splitext(f)[0] for f in os.listdir(klasor) if f.lower().endswith(".png")]
+        except Exception:
+            return []
+        moduller = self.ayarlar.get("moduller", {})
+        liste = []
+        for ad in adlar:
+            if ad == aktif:
+                continue
+            durum = self.karakter_ayarlarini_yukle(ad)
+            char_mod = durum.get("moduller", {})
+            def acik(a): return char_mod.get(a, moduller.get(a, True))
+            if (acik("egitim_aktif") and not durum.get("egitim_sonraki_kontrol")) or \
+               (acik("rss_aktif") and not durum.get("rss_sonraki_kontrol")):
+                liste.append(ad)
+        return liste
+
+    def _kaynak_hedefleri(self, hedef, hedef_2, rss_ayar):
+        """Toplanacak kaynak türleri. "Türü ben seçerim" açıksa ayarlardaki türler; kapalıysa dönüşümlü
+        (her seferinde bu karakterde bir önceki seferden farklı bir tür, yoksa bir başkası)."""
+        if rss_ayar.get("tur_secimi", False):
+            return hedef, hedef_2
+        turler = ["gıda", "odun", "taş", "altın"]
+        son = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("son_kaynak")
+        ana = random.choice([t for t in turler if t != son])
+        yedek = random.choice([t for t in turler if t != ana])
+        self._karakter_ayari_yaz("son_kaynak", ana)
+        self.log(f"🔄 Kaynak türü dönüşümlü: bu sefer {ana} (bulunamazsa {yedek}).", "BİLGİ")
+        return ana, yedek
 
     def _mola_oncesi_hazir_is_var(self):
         """Aktif karakterde süresi dolmuş eğitim veya toplama varsa True."""
@@ -390,6 +424,9 @@ class BotMotoru:
         self.tracker.veriler.clear()
         self.tracker._kaydet()
         self.log("Başlangıç tetiklemesi yapıldı, görevler sıfırlandı, hemen başlanıyor...", "SİSTEM")
+        # Karakter başına günlük aktif/oturum süresi (panelde gösterilir)
+        self.sayac = Sayac(self.port)
+        self.sayac.ilerlet(self.get_aktif_karakter_adi(), True)
 
         # Karakter döngüsü: Geçilen karakterde yapılan görevler. Toplama ve eğitim yapılmadan karakter değiştirilmez.
         karakterde_yapilanlar = set()
@@ -411,7 +448,9 @@ class BotMotoru:
                         self.eller.persistent_shell.close()
                         self.log("Mola modu: Persistent Shell kapatıldı.", "GİZLİ")
                         
+                    self.sayac.ilerlet(self.get_aktif_karakter_adi(), False)
                     self.zamanlayici.bekle_gerekiyorsa(stop_event)
+                    self.sayac.ilerlet(self.get_aktif_karakter_adi(), True)
                     if stop_event and stop_event.is_set(): break
                     self.log("☀️ Mola bitti, oyuna geri dönülüyor!", "SİSTEM")
                     continue
@@ -441,6 +480,9 @@ class BotMotoru:
                     if diger_hazir() and not self._mola_oncesi_hazir_is_var():
                         return True
                     if not (mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk"))):
+                        return False
+                    # Diğer bütün karakterlerin eğitim/kıta zamanı biliniyorsa boşuna geçilmez: zamanı gelince hedefli geçilir
+                    if not self._bilinmeyen_karakterler(aktif_karakter):
                         return False
                     gerekli = {g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)}
                     if self._egitim_suresi_bekleniyor():
@@ -476,7 +518,7 @@ class BotMotoru:
                     if mod_aktif("egitim_aktif"): min_bekleme = min(min_bekleme, self._egitim_kalan_sn())
                     if mod_aktif("bina_aktif", False): min_bekleme = min(min_bekleme, self._bina_kalan_sn())
                     # Toplama/eğitim bu karakterde yapılmadıysa karakter beklemesi uyandırmasın (onlar zaten kendi sürelerinde uyandırır)
-                    if mod_aktif("karakter_dongusu", False) and ({g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)} - ({"egitim"} if self._egitim_suresi_bekleniyor() else set()) - ({"rss"} if self._rss_suresi_bekleniyor() else set())) <= karakterde_yapilanlar:
+                    if mod_aktif("karakter_dongusu", False) and self._bilinmeyen_karakterler(aktif_karakter) and ({g for g, m in (("rss", "rss_aktif"), ("egitim", "egitim_aktif")) if mod_aktif(m)} - ({"egitim"} if self._egitim_suresi_bekleniyor() else set()) - ({"rss"} if self._rss_suresi_bekleniyor() else set())) <= karakterde_yapilanlar:
                         min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("karakter", self._cooldown_sn("karakter_dk")))
                     # Diğer karakterlerin bilinen eğitim/kıta zamanları: en erkenine uyan, o karaktere geç
                     if mod_aktif("karakter_dongusu", False):
@@ -491,7 +533,8 @@ class BotMotoru:
                         min_bekleme = 60
                         
                     # Boşa bekleme yok: sıradaki iş hazır olur olmaz uyan (yalnızca birkaç saniyelik doğal rastgelelik)
-                    bekleme = min_bekleme + random.randint(3, 20)
+                    # Çoğu zaman iş hazır olur olmaz, arada biraz geç dönülür (telefona hemen bakmayan oyuncu)
+                    bekleme = min_bekleme + tepki_gecikmesi()
 
                     bekleme_dk = int(bekleme // 60)
                     bekleme_sn = int(bekleme % 60)
@@ -503,12 +546,15 @@ class BotMotoru:
                         self.eller.persistent_shell.close()
                         self.log("Uyku modu: Persistent Shell kapatıldı.", "GİZLİ")
                         
+                    self.sayac.ilerlet(aktif_karakter, False)
                     if stop_event:
                         if stop_event.wait(bekleme): break
                     else:
                         time.sleep(bekleme)
+                    self.sayac.ilerlet(self.get_aktif_karakter_adi(), True)
                     continue
 
+                self.sayac.ilerlet(aktif_karakter, True)
                 if aktif_karakter:
                     self.log(f"👤 Aktif Karakter: {aktif_karakter.upper()}", "BİLGİ")
 
@@ -555,6 +601,7 @@ class BotMotoru:
                     self.log(f"🔀 Bu döngüdeki görev kontrol sırası: {', '.join(gorev_listesi)}", "BİLGİ")
                 gorev_listesi.append("karakter")
 
+                yeni_karaktere_gecildi = False
                 for gorev_adi in gorev_listesi:
                     # Anti-Cheat: Görevler arası rastgele mikro-bekleme (burst pattern'i kır)
                     ara_bekleme = log_normal_suresi(2.0, 8.0)
@@ -651,14 +698,22 @@ class BotMotoru:
                                     self._toplama_raporlarini_oku(aktif_karakter)
                                 self.log(">>> GÖREV: Karakter Değişimi başlıyor...", "SİSTEM")
                                 onceki_karakter = self.get_aktif_karakter_adi()
+                                self.sayac.ilerlet(onceki_karakter, True)
                                 kg = KarakterGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
-                                hedef = diger_hazir()
-                                if hedef:
-                                    self.log(f"{hedef[0]} karakterinde hazır iş var (eğitim/kıta), ona geçiliyor.", "BİLGİ")
+                                hedef_karakter = diger_hazir()  # (toplama hedefi "hedef" değişkeniyle karışmasın)
+                                if hedef_karakter:
+                                    hedef_ad = hedef_karakter[0]
+                                    self.log(f"{hedef_ad} karakterinde hazır iş var (eğitim/kıta), ona geçiliyor.", "BİLGİ")
+                                else:
+                                    # İşlerinin zamanı bilinmeyenlerden rastgele biri (sabit sırayla dönülmesin)
+                                    bilinmeyen = self._bilinmeyen_karakterler(onceki_karakter)
+                                    hedef_ad = random.choice(bilinmeyen) if bilinmeyen else None
                                 # Şehir 45 sn'de tanınmasa bile EVET'e basıldıysa karakter değişmiştir (state güncellenir)
-                                gecildi = kg.baslat(hedef=hedef[0] if hedef else None) or self.get_aktif_karakter_adi() != onceki_karakter
+                                gecildi = kg.baslat(hedef=hedef_ad) or self.get_aktif_karakter_adi() != onceki_karakter
+                                self.sayac.ilerlet(self.get_aktif_karakter_adi(), True)
                                 self.tracker.guncelle("karakter")
                                 if gecildi:
+                                    yeni_karaktere_gecildi = True
                                     # Yeni karakterde toplama ve eğitim hemen yapılsın (bekleme süreleri port bazlı tutuluyor)
                                     karakterde_yapilanlar.clear()
                                     self.tracker.sifirla("rss")
@@ -704,10 +759,12 @@ class BotMotoru:
                     finally:
                         self.goz.set_gorev_modu(False)
 
-                # 9. RASTGELE İNSANSI DAVRANIŞLAR
-                if mod_aktif("yorgunluk_aktif"):
+                # 9. RASTGELE İNSANSI DAVRANIŞLAR (yeni karaktere geçildiyse önce onun hazır işleri yapılır)
+                if mod_aktif("yorgunluk_aktif") and not yeni_karaktere_gecildi:
                     self.goz.set_gorev_modu(True)
                     try:
+                        if random.random() < 0.5:
+                            self.rastgele_ittifak_yardimi()
                         if random.random() < 0.15:
                             self.rastgele_davranis()
                         if random.random() < 0.05:
@@ -725,8 +782,13 @@ class BotMotoru:
                         self.goz.set_gorev_modu(False)
 
                 # Anti-Cheat: Sabit 30sn yerine rastgele 45-180sn log-normal dağılım
-                bekleme = log_normal_suresi(45, 180)
-                self.log(f"Tüm görevler kontrol edildi. {int(bekleme)} saniye bekleniyor...", "BİLGİ")
+                if yeni_karaktere_gecildi:
+                    # Geçilen karakterde hazır eğitim/kıta var: boşa beklenmez, şehre bakınıp hemen başlanır
+                    bekleme = log_normal_suresi(2, 8)
+                    self.log(f"Yeni karaktere geçildi, {int(bekleme)} sn sonra işlerine bakılıyor...", "BİLGİ")
+                else:
+                    bekleme = log_normal_suresi(45, 180)
+                    self.log(f"Tüm görevler kontrol edildi. {int(bekleme)} saniye bekleniyor...", "BİLGİ")
                 if stop_event:
                     if stop_event.wait(bekleme): break
                 else:
@@ -734,8 +796,12 @@ class BotMotoru:
 
         except Exception as e:
             self.log(f"Kritik bir hata oluştu: {e}", "HATA")
+        finally:
+            if getattr(self, "sayac", None):
+                self.sayac.ilerlet(None, False)
 
     def _rss_gorevi_calistir(self, hedef, hedef_2, rss_ayar, stop_event):
+        hedef, hedef_2 = self._kaynak_hedefleri(hedef, hedef_2, rss_ayar)
         max_level = rss_ayar.get("max_level", 5)
         min_level = rss_ayar.get("min_level", 2)
         aktif_hedef = hedef
@@ -769,109 +835,135 @@ class BotMotoru:
             self.eller.insansi_kaydir(rx, ry, rx2, ry2)
         time.sleep(sure)
 
-    def rastgele_davranis(self):
-        self.log("İnsansı davranış: Şehir ve Harita gezintisi şimdilik devre dışı bırakıldı.", "GİZLİ")
-        return
-        try:
-            if self.goz.sehirde_miyim():
-                # 1. ŞEHİR İÇİNDE RASTGELE GEZİNTİ (Her seferinde farklı yön)
-                self.log("Şehir içinde rastgele etrafa bakılıyor...", "GİZLİ")
-                for _ in range(random.randint(1, 3)):
-                    yon = random.choice(["sola", "saga", "yukari", "asagi", "capraz"])
-                    x1, y1 = 960, 540 # Merkezden başla
-                    if yon == "sola": x2, y2 = x1 + random.randint(200, 500), y1 + random.randint(-50, 50)
-                    elif yon == "saga": x2, y2 = x1 - random.randint(200, 500), y1 + random.randint(-50, 50)
-                    elif yon == "yukari": x2, y2 = x1 + random.randint(-50, 50), y1 + random.randint(200, 500)
-                    elif yon == "asagi": x2, y2 = x1 + random.randint(-50, 50), y1 - random.randint(200, 500)
-                    else: x2, y2 = x1 + random.choice([-1, 1])*random.randint(200, 400), y1 + random.choice([-1, 1])*random.randint(200, 400)
-                    
-                    # Şehri kaydır
-                    self.eller.insansi_kaydir(x1, y1, x2, y2, duration_ms=random.randint(400, 800))
-                    time.sleep(log_normal_suresi(0.8, 1.5))
-                
-                # 2. Haritaya geçiş butonu
-                self.eller.insansi_tikla(85, 995, genislik=35, yukseklik=35)
-                time.sleep(3)
-            
-            # %30 ihtimalle zoom yap (gerçek oyuncular sürekli zoom yapar)
-            if random.random() < 0.30:
-                self._harita_zoom()
-            
-            if random.random() < 0.7:
-                # Koordinatları 80-120 piksel sapma ile tamamen dinamik yapalım
-                start_x = 800 + random.randint(-60, 60)
-                start_y = 400 + random.randint(-60, 60)
-                end_x = 1100 + random.randint(-60, 60)
-                end_y = 700 + random.randint(-60, 60)
-                duration = random.randint(350, 600)
-                
-                self.eller.insansi_kaydir(start_x, start_y, end_x, end_y, duration_ms=duration)
-                time.sleep(log_normal_suresi(0.8, 1.5))
-                self.eller.insansi_kaydir(end_x, end_y, start_x, start_y, duration_ms=duration)
-                time.sleep(log_normal_suresi(1.2, 2.0))
-            for _ in range(random.randint(1, 3)):
-                x1, y1 = random.randint(600, 1200), random.randint(300, 700)
-                x2 = x1 + random.randint(-400, 400)
-                y2 = y1 + random.randint(-400, 400)
-                self.eller.insansi_kaydir(x1, y1, x2, y2)
-                time.sleep(log_normal_suresi(1.0, 2.5))
-            
-            # %25 ihtimalle zoom tekrarla (zoom-out yaptıysa zoom-in yap ve tersi)
-            if random.random() < 0.25:
-                pass
-            
+    # ============================================================
+    # BOŞ ZAMAN DAVRANIŞLARI (oyuncu gibi amaçsız gezinme)
+    # Her biri: yalnızca şablonla bulunan düğmelere basar, sonunda şehre döndüğünü garanti eder.
+    # ============================================================
+    def _sehre_don_gerekirse(self):
+        if kapatma_butonu_bul(self.goz) or not self.goz.sehirde_miyim():
             sehre_don_garanti(self.eller, self.goz, self.log)
+
+    def _rastgele_kaydir(self, merkez_x=960, merkez_y=560, uzunluk=(180, 450), sure=(350, 800)):
+        """Merkez etrafında rastgele bir noktadan rastgele yöne kaydırır (ekran kenarlarına taşmadan)."""
+        import math
+        x1 = int(min(1700, max(220, random.gauss(merkez_x, 130))))
+        y1 = int(min(880, max(200, random.gauss(merkez_y, 90))))
+        aci = random.uniform(0, 2 * math.pi)
+        uz = random.randint(*uzunluk)
+        x2 = int(min(1760, max(160, x1 + uz * math.cos(aci))))
+        y2 = int(min(930, max(150, y1 + uz * math.sin(aci))))
+        self.eller.insansi_kaydir(x1, y1, x2, y2, duration_ms=random.randint(*sure))
+
+    def rastgele_davranis(self):
+        """Şehirde biraz etrafa bakar, haritaya çıkıp gezinir, şehre döner.
+        Harita->şehir dönüşü şehir kamerasını da varsayılan konuma getirir (bina koordinatları kaymaz)."""
+        try:
+            if not self.goz.sehirde_miyim():
+                return
+            # Harita düğmesi görünmüyorsa hiç başlanmaz: şehir kaydırılıp kamera kaymış halde bırakılmasın
+            map_btn = self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.75, force=True)
+            if not map_btn:
+                return
+            self.log("İnsansı davranış: şehirde ve haritada etrafa bakılıyor...", "GİZLİ")
+            for _ in range(random.randint(1, 3)):
+                self._rastgele_kaydir()
+                rastgele_bekle(0.8, 2.0)
+            self.eller.insansi_tikla(map_btn["x"], map_btn["y"], genislik=35, yukseklik=35)
+            rastgele_bekle(2.5, 3.5)
+            for _ in range(random.randint(1, 4)):
+                self._rastgele_kaydir(uzunluk=(200, 600), sure=(300, 700))
+                rastgele_bekle(1.0, 3.0)
+            sehir_btn = self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.75, force=True)
+            if sehir_btn:
+                self.eller.insansi_tikla(sehir_btn["x"], sehir_btn["y"], genislik=35, yukseklik=35)
+                rastgele_bekle(2.5, 3.5)
         except Exception as e:
             self.log(f"Rastgele davranış hatası: {e}", "GİZLİ")
-
+        finally:
+            self._sehre_don_gerekirse()
 
     def rastgele_menu_etkilesimi(self):
+        """Sağ alttaki menüyü açıp bir süre sonra kapatır."""
         self.log("İnsansı davranış: Menü etkileşimi...", "GİZLİ")
-        menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7)
-        if menu_btn:
+        try:
+            menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7, force=True)
+            if not menu_btn:
+                return
             self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"], genislik=30, yukseklik=40)
             rastgele_bekle(2.0, 4.0)
+            menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7, force=True) or menu_btn
             self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"], genislik=30, yukseklik=40)
             rastgele_bekle(1.5, 2.5)
-        else:
-            self.eller.insansi_tikla(1000, 500)
-            rastgele_bekle(1.0, 2.0)
+        finally:
+            self._sehre_don_gerekirse()
 
     def rastgele_profil_bak(self):
+        """Profil penceresini açıp bakar, çarpıdan kapatır."""
         self.log("İnsansı davranış: Profil kontrolü...", "GİZLİ")
-        self.eller.insansi_tikla(75, 60, genislik=40, yukseklik=40)
-        rastgele_bekle(3.0, 6.0)
-        self.eller.insansi_tikla(1800, 60, genislik=30, yukseklik=30)
-        rastgele_bekle(1.0, 2.0)
+        try:
+            if not self.goz.sehirde_miyim():
+                return
+            self.eller.insansi_tikla(75, 60, genislik=40, yukseklik=40)
+            rastgele_bekle(3.0, 6.0)
+            carpi = kapatma_butonu_bul(self.goz)
+            if carpi:
+                self.eller.insansi_tikla(carpi["x"], carpi["y"])
+                rastgele_bekle(1.0, 2.0)
+        finally:
+            self._sehre_don_gerekirse()
 
     def rastgele_sohbet_bak(self):
+        """İttifak sohbetini açıp okur gibi yapar, kapatır."""
         self.log("İnsansı davranış: Sohbet kontrolü...", "GİZLİ")
-        chat_btn = self.goz.ekranda_resim_bul("ittifak_sohbeti.png", threshold=0.7)
-        if chat_btn:
+        try:
+            chat_btn = self.goz.ekranda_resim_bul("ittifak_sohbeti.png", threshold=0.7, force=True)
+            if not chat_btn:
+                self.log("Sohbet butonu bulunamadı, atlanıyor.", "GİZLİ")
+                return
             self.eller.insansi_tikla(chat_btn["x"], chat_btn["y"], genislik=50, yukseklik=20)
             rastgele_bekle(4.0, 8.0)
             if random.random() < 0.6:
-                self.eller.insansi_kaydir(400, 800, 400, 400)
+                self._rastgele_kaydir(merkez_x=700, merkez_y=560, uzunluk=(200, 350))
                 rastgele_bekle(2.0, 4.0)
-            
-            kapat_btn = self.goz.ekranda_resim_bul("sohbet_kapat_butonu.png", threshold=0.7)
+            kapat_btn = self.goz.ekranda_resim_bul("sohbet_kapat_butonu.png", threshold=0.7, force=True) \
+                or kapatma_butonu_bul(self.goz)
             if kapat_btn:
                 self.eller.insansi_tikla(kapat_btn["x"], kapat_btn["y"])
-            else:
-                self.eller.insansi_tikla(50, 50, genislik=30, yukseklik=30)
-            rastgele_bekle(1.0, 2.0)
-        else:
-            self.log("Sohbet butonu bulunamadı, atlanıyor.", "GİZLİ")
+                rastgele_bekle(1.0, 2.0)
+        finally:
+            self._sehre_don_gerekirse()
 
     def rastgele_mail_bak(self):
+        """Postayı açıp göz gezdirir, kapatır."""
         self.log("İnsansı davranış: Mail kontrolü...", "GİZLİ")
-        menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7)
-        if menu_btn:
-            self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"])
-            rastgele_bekle(1.5, 2.5)
-            self.eller.insansi_tikla(1580, 800, genislik=40, yukseklik=40)
+        try:
+            posta = self.goz.ekranda_resim_bul("posta_butonu.png", threshold=0.8, force=True)
+            if not posta:
+                menu_btn = self.goz.ekranda_resim_bul("sag_menu_butonu.png", threshold=0.7, force=True)
+                if not menu_btn:
+                    return
+                self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"], genislik=30, yukseklik=40)
+                rastgele_bekle(1.5, 2.5)
+                posta = self.goz.ekranda_resim_bul("posta_butonu.png", threshold=0.8, force=True)
+                if not posta:
+                    return
+            self.eller.insansi_tikla(posta["x"], posta["y"], genislik=40, yukseklik=40)
             rastgele_bekle(3.0, 5.0)
-            self.eller.insansi_tikla(1800, 100, genislik=30, yukseklik=30)
-            rastgele_bekle(1.5, 2.5)
-            self.eller.insansi_tikla(menu_btn["x"], menu_btn["y"])
+            if random.random() < 0.5:
+                self._rastgele_kaydir(merkez_x=1270, merkez_y=560, uzunluk=(200, 400))
+                rastgele_bekle(2.0, 4.0)
+            carpi = kapatma_butonu_bul(self.goz)
+            if carpi:
+                self.eller.insansi_tikla(carpi["x"], carpi["y"])
+                rastgele_bekle(1.5, 2.5)
+        finally:
+            self._sehre_don_gerekirse()
+
+    def rastgele_ittifak_yardimi(self):
+        """Şehirde ittifak yardım eli görünüyorsa basar (gerçek oyuncular hep basar)."""
+        el = self.goz.ekranda_resim_bul("help_hand.png", threshold=0.75, force=True)
+        if el:
+            self.log("🤝 İttifak yardımı veriliyor...", "GİZLİ")
+            self.eller.insansi_tikla(el["x"], el["y"], genislik=30, yukseklik=30)
             rastgele_bekle(1.0, 2.0)
+            self._sehre_don_gerekirse()

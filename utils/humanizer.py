@@ -93,3 +93,14 @@ def insansi_bekle(bekleme_ms=1000):
     max_val = bekleme_suresi * 1.4
     res = log_normal_suresi(min_val, max_val)
     time.sleep(res)
+
+
+def tepki_gecikmesi():
+    """Bir iş hazır olduktan sonra oyuncunun oyuna dönme gecikmesi (saniye).
+    Çoğu zaman hızlı döner, arada telefona geç bakar: %80 3-60 sn, %15 1-5 dk, %5 5-15 dk."""
+    r = random.random()
+    if r < 0.80:
+        return min(60.0, log_normal_suresi(3, 60))
+    if r < 0.95:
+        return min(300.0, log_normal_suresi(60, 300))
+    return min(900.0, log_normal_suresi(300, 900))

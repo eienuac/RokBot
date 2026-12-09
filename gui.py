@@ -116,6 +116,9 @@ class BotApp(ctk.CTk):
         ctk.CTkLabel(r2, text="2. Kaynak:", width=80, anchor="w").pack(side="left")
         w["kaynak2"] = ctk.CTkComboBox(r2, values=["Yok"] + KAYNAK_SECENEKLER, width=110)
         w["kaynak2"].pack(side="left", padx=5)
+        # Kapalıysa bot türü dönüşümlü seçer (hep aynı tür toplanmasın); açıksa yukarıdaki türleri toplar
+        w["tur_secimi"] = ctk.CTkCheckBox(r2, text="Türü ben seçerim", width=20)
+        w["tur_secimi"].pack(side="left", padx=8)
 
         # ═══ RSS Level ═══
         r3 = ctk.CTkFrame(sf, fg_color="transparent"); r3.pack(fill="x", pady=2)
@@ -803,6 +806,7 @@ class BotApp(ctk.CTk):
                 "hedef_kaynak_2": "" if k2 == "Yok" else k2.lower(),
                 "min_level":      self._w_int(w["rss_min"], 2),
                 "max_level":      self._w_int(w["rss_max"], 5),
+                "tur_secimi":     bool(w["tur_secimi"].get()),
             },
             "bina_koordinatlari": self._bina_koord_yukle(port),
             "barbar_level": barbar_level,
@@ -829,6 +833,10 @@ class BotApp(ctk.CTk):
             w["kaynak2"].set(k2.capitalize() if k2 else "Yok")
             w["rss_min"].delete(0, "end"); w["rss_min"].insert(0, str(rss_a.get("min_level", 2)))
             w["rss_max"].delete(0, "end"); w["rss_max"].insert(0, str(rss_a.get("max_level", 5)))
+            if rss_a.get("tur_secimi", False):
+                w["tur_secimi"].select()
+            else:
+                w["tur_secimi"].deselect()
             
             # Port yüklendikten sonra profilleri yükle (karakter bazlı ayarlar otomatik gelir)
             yukle_fn = w.get("_profilleri_yukle")

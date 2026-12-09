@@ -54,5 +54,14 @@ export async function durumTablolariniHazirla() {
       bitti TIMESTAMPTZ,
       sonuc TEXT
     )`;
+  await db`
+    CREATE TABLE IF NOT EXISTS aktiflik (
+      port TEXT NOT NULL,
+      karakter TEXT NOT NULL,
+      gun DATE NOT NULL,
+      aktif_sn INT NOT NULL DEFAULT 0,
+      oturum_sn INT NOT NULL DEFAULT 0,
+      PRIMARY KEY (port, karakter, gun)
+    )`;
   durumHazir = true;
 }

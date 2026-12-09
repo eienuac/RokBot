@@ -26,6 +26,23 @@ export async function POST(req) {
     if (!Number.isInteger(id)) continue;
     await db`UPDATE bot_komut SET bitti = now(), sonuc = ${String(t.sonuc ?? "").slice(0, 300)} WHERE id = ${id} AND port = ${port}`;
   }
+  // Günlük aktif/oturum süreleri (ajanın son 7 günü; bilgisayardaki dosya esas alınır)
+  const a = { kar: [], gun: [], aktif: [], oturum: [] };
+  for (const [gun, karakterler] of Object.entries(veri.aktiflik ?? {}).slice(-7)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(gun) || typeof karakterler !== "object") continue;
+    for (const [kar, d] of Object.entries(karakterler ?? {}).slice(0, 50)) {
+      a.kar.push(String(kar).slice(0, 40));
+      a.gun.push(gun);
+      a.aktif.push(Math.max(0, Math.min(86400, Math.round(Number(d?.aktif) || 0))));
+      a.oturum.push(Math.max(0, Math.min(86400, Math.round(Number(d?.oturum) || 0))));
+    }
+  }
+  if (a.kar.length) {
+    await db`
+      INSERT INTO aktiflik (port, karakter, gun, aktif_sn, oturum_sn)
+      SELECT ${port}, * FROM unnest(${a.kar}::text[], ${a.gun}::date[], ${a.aktif}::int[], ${a.oturum}::int[])
+      ON CONFLICT (port, karakter, gun) DO UPDATE SET aktif_sn = EXCLUDED.aktif_sn, oturum_sn = EXCLUDED.oturum_sn`;
+  }
   const [satir] = await db`
     INSERT INTO bot_durum (port, veri, guncelleme) VALUES (${port}, ${metin}::jsonb, now())
     ON CONFLICT (port) DO UPDATE SET veri = EXCLUDED.veri, guncelleme = now()

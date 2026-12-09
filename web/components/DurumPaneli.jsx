@@ -24,6 +24,12 @@ function botDurumu(d, simdi) {
   return { ad: "Çalışıyor", sinif: "iyi", aciklama: v.aktif_karakter ? `Aktif karakter: ${v.aktif_karakter}` : "" };
 }
 
+// 13530 sn -> "3 sa 45 dk"
+function sureMetni(sn) {
+  const dk = Math.round(sn / 60);
+  return dk < 60 ? `${dk} dk` : `${Math.floor(dk / 60)} sa ${dk % 60} dk`;
+}
+
 function zamanlayici(sn, simdi) {
   if (!sn) return "—";
   const fark = sn * 1000 - simdi;
@@ -192,6 +198,8 @@ export default function DurumPaneli() {
             </div>
             <dl className="bilgiler">
               {[
+                ["Bugün aktif", k.bugun_aktif ? sureMetni(k.bugun_aktif) : null],
+                ["Bugün oturum açık", k.bugun_oturum ? sureMetni(k.bugun_oturum) : null],
                 ["Son 24 saat", son24[k.ad] ? kisalt(son24[k.ad]) : null],
                 ["Eğitim", k.moduller.egitim_aktif && k.egitim_sonraki ? zamanlayici(k.egitim_sonraki, an) : null],
                 ["Toplama", k.moduller.rss_aktif && k.rss_sonraki ? zamanlayici(k.rss_sonraki, an) : null],

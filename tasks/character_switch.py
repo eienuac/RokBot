@@ -229,6 +229,10 @@ class KarakterGorevi:
 
         sira = [(son_index + 1 + d) % len(karakterler) for d in range(len(karakterler))]
         adlar = [os.path.splitext(k)[0] for k in karakterler]
+        # Her seferinde aynı sırayla dönülmesin (aktif karakter son denemede kalır)
+        digerleri = sira[:-1]
+        random.shuffle(digerleri)
+        sira = digerleri + sira[-1:]
         if hedef in adlar and hedef != aktif_karakter:
             sira.remove(adlar.index(hedef))
             sira.insert(0, adlar.index(hedef))

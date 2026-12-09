@@ -290,11 +290,24 @@ class ArayuzKaynagi:
         return "Başlatma komutu verildi ama bot başlamadı; arayüzdeki logları kontrol et."
 
 
+def aktiflik_ozeti(port, calisiyor):
+    """Son 7 günün karakter başına aktif/oturum süresi (saniye): {"YYYY-MM-DD": {karakter: {aktif, oturum}}}"""
+    from utils.aktiflik import guncel_gunler
+    gunler = guncel_gunler(port, calisiyor)
+    return {g: {k: {"aktif": int(v.get("aktif", 0)), "oturum": int(v.get("oturum", 0))} for k, v in kar.items()}
+            for g, kar in sorted(gunler.items())[-7:]}
+
+
 def durum_topla(kaynak, aralik):
     port = kaynak.port
     satirlar, log_zamani = kaynak.loglar()
     calisiyor = kaynak.calisiyor()
     liste, aktif = karakterler(port)
+    aktiflik = aktiflik_ozeti(port, calisiyor)
+    bugun = aktiflik.get(datetime.now().strftime("%Y-%m-%d"), {})
+    for k in liste:
+        k["bugun_aktif"] = bugun.get(k["ad"], {}).get("aktif", 0)
+        k["bugun_oturum"] = bugun.get(k["ad"], {}).get("oturum", 0)
     simdiki, gecmis = sorun_durumu()
     return {
         "calisiyor": calisiyor,
@@ -309,6 +322,7 @@ def durum_topla(kaynak, aralik):
         "sorun": simdiki,
         "sorun_gecmisi": gecmis,
         "aralik_sn": aralik,
+        "aktiflik": aktiflik,
         "ajan_zamani": time.time(),
     }
 

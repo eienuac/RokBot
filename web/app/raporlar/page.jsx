@@ -1,5 +1,5 @@
 import Ust from "../../components/Ust";
-import { sql, tabloyuHazirla } from "../../lib/db";
+import { sql, tabloyuHazirla, durumTablolariniHazirla } from "../../lib/db";
 import GunlukGrafik from "../../components/GunlukGrafik";
 import { kisalt } from "../../lib/bicim";
 
@@ -15,14 +15,14 @@ export default async function Rapor({ searchParams }) {
   const fiyat = Math.max(0, Number(p.fiyat) || 10); // 100M kaynak başına $
   const karakter = typeof p.karakter === "string" ? p.karakter : "";
 
-  await tabloyuHazirla();
+  await Promise.all([tabloyuHazirla(), durumTablolariniHazirla()]);
   const db = sql();
   // Zamanlar oyundaki yerel saatle (Türkiye) saklanıyor
   const simdi = (await db`SELECT (now() AT TIME ZONE 'Europe/Istanbul') AS s`)[0].s;
   const gunSql = gun || 36500; // "tümü" = 100 yıl
   const k = karakter || null;
 
-  const [ozet, gunluk, karakterler, sonKayitlar, tumKarakterler] = await Promise.all([
+  const [ozet, gunluk, karakterler, sonKayitlar, tumKarakterler, aktiflik] = await Promise.all([
     db`SELECT COALESCE(SUM(toplam),0)::bigint AS toplam, COUNT(*)::int AS adet,
               COALESCE(SUM(toplam) FILTER (WHERE zaman > (now() AT TIME ZONE 'Europe/Istanbul') - interval '24 hours'),0)::bigint AS son24,
               MIN(zaman) AS ilk
@@ -39,6 +39,9 @@ export default async function Rapor({ searchParams }) {
        FROM toplama WHERE zaman >= (now() AT TIME ZONE 'Europe/Istanbul') - make_interval(days => ${gunSql}) AND (${k}::text IS NULL OR karakter = ${k})
        ORDER BY toplama.zaman DESC LIMIT 50`,
     db`SELECT DISTINCT karakter FROM toplama ORDER BY karakter`,
+    db`SELECT to_char(gun, 'YYYY-MM-DD') AS gun, karakter, aktif_sn, oturum_sn FROM aktiflik
+       WHERE gun > (now() AT TIME ZONE 'Europe/Istanbul')::date - 7 AND (${k}::text IS NULL OR karakter = ${k})
+       ORDER BY gun DESC, karakter`,
   ]);
 
   const o = ozet[0];
@@ -54,6 +57,12 @@ export default async function Rapor({ searchParams }) {
     if (r.kaynak in gunMap[r.gun]) gunMap[r.gun][r.kaynak] += Number(r.toplam);
   }
   const gunler = Object.values(gunMap);
+
+  // Günlük aktif süre tablosu: satır = gün, sütun = karakter
+  const aktifKarakterler = [...new Set(aktiflik.map((r) => r.karakter))].sort();
+  const aktifGunler = [...new Set(aktiflik.map((r) => r.gun))];
+  const aktifHucre = Object.fromEntries(aktiflik.map((r) => [`${r.gun}|${r.karakter}`, r]));
+  const saat = (sn) => (Number(sn) / 3600).toLocaleString("tr-TR", { maximumFractionDigits: 1 }) + " sa";
 
   return (
     <div className="sayfa">
@@ -137,6 +146,40 @@ export default async function Rapor({ searchParams }) {
             </tbody>
           </table>
         </div>
+      </div>
+
+      <div className="kart">
+        <h2>Günlük aktif süre <span className="soluk" style={{ fontWeight: 400, fontSize: 12 }}>— aktif: bot o karakterde iş yapıyor · oturum: karakter oyunda açık</span></h2>
+        {aktifGunler.length === 0 ? (
+          <div className="bos">Henüz süre verisi yok.</div>
+        ) : (
+          <div className="tablo-kap">
+            <table>
+              <thead>
+                <tr><th>Gün</th>{aktifKarakterler.map((k) => <th key={k} className="sag">{k}</th>)}<th className="sag">Toplam aktif</th></tr>
+              </thead>
+              <tbody>
+                {aktifGunler.map((g) => {
+                  const toplam = aktifKarakterler.reduce((t, k) => t + Number(aktifHucre[`${g}|${k}`]?.aktif_sn || 0), 0);
+                  return (
+                    <tr key={g}>
+                      <td>{g.split("-").reverse().join(".")}</td>
+                      {aktifKarakterler.map((k) => {
+                        const h = aktifHucre[`${g}|${k}`];
+                        return (
+                          <td key={k} className="sag">
+                            {h ? <>{saat(h.aktif_sn)} <span className="soluk">/ {saat(h.oturum_sn)}</span></> : "—"}
+                          </td>
+                        );
+                      })}
+                      <td className="sag">{saat(toplam)}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
 
       <div className="kart">
