@@ -190,8 +190,23 @@ class AkademiGorevi:
         return "mesgul", kalan
 
     # ------------------------------------------------------------ ağaç
+    @staticmethod
+    def _cubuk_dolu(img, cx, cy):
+        """Döşemedeki ilerleme çubuğu baştan sona dolu mu (en yüksek seviye). True / False / None (çubuk görünmüyor).
+        Dolu kısım açık mavi (parlaklık ~145-155), boş kısım koyu (~128-132). Ortadaki "x/5" yazısı ölçülmez;
+        yazıyı OCR ile okumak güvenilir değil ("5/5" bazen "3/5" okunuyor)."""
+        x1, x2 = cx + 82, cx + 255
+        if x2 > AGAC[2] - 5:
+            return None
+        cubuk = img[cy + 40:cy + 52, x1:x2]
+        if cubuk.size == 0:
+            return None
+        v = cv2.cvtColor(cubuk, cv2.COLOR_BGR2HSV)[..., 2].mean(axis=0)
+        sol, sag = v[5:65], v[118:168]
+        return bool(sol.min() >= 140 and sag.min() >= 140)
+
     def _agacta_simgeler(self, img=None):
-        """Görünen ağaçtaki simgeler: {anahtar: (x, y, kilitli)}."""
+        """Görünen ağaçtaki simgeler: {anahtar: (x, y, kilitli, dolu)}."""
         img = self._ekran() if img is None else img
         if img is None:
             return {}
@@ -211,7 +226,7 @@ class AkademiGorevi:
             if not (x1 + 45 <= cx <= x2 - 45):   # kenarda yarım görünen simgeye dokunulmaz
                 continue
             doygunluk = hsv[cy - 35:cy + 35, cx - 35:cx + 35, 1].mean()
-            bulunan[anahtar] = (cx, cy, doygunluk < KILITLI_DOYGUNLUK)
+            bulunan[anahtar] = (cx, cy, doygunluk < KILITLI_DOYGUNLUK, self._cubuk_dolu(img, cx, cy))
         return bulunan
 
     def _kaydir(self, sola_git):
@@ -250,9 +265,11 @@ class AkademiGorevi:
         yer = self._simgeyi_bul(anahtar)
         if not yer:
             return "bulunamadi"
-        x, y, kilitli = yer
+        x, y, kilitli, dolu = yer
         if kilitli:
             return "acilamaz"
+        if dolu:
+            return "en_yuksek"   # çubuk baştan sona dolu: pencereyi açmaya gerek yok
         self.eller.insansi_tikla(merkez_x=x, merkez_y=y, genislik=70, yukseklik=70)
         rastgele_bekle(1.6, 2.2)
         img = self._ekran()
