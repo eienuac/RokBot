@@ -28,10 +28,14 @@ from collections import deque
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 GOZETIM = os.environ.get("BEKCI_DIZIN") or os.path.join(KOK, "gozetim")
 LOG = os.path.join(GOZETIM, "bot.log")
-PID_DOSYASI = os.path.join(GOZETIM, "bot.pid")
+# Arayüz kendi pid dosyasını verir (bot.pid'i uzaktan kontrol arayüzsüz bot sanar)
+PID_DOSYASI = os.environ.get("BEKCI_PID_DOSYASI") or os.path.join(GOZETIM, "bot.pid")
 SORUN_DOSYASI = os.path.join(GOZETIM, "sorun.txt")
 SORUN_EKRAN_YOLU = os.path.join(GOZETIM, "sorun_ekran.png")
 UZAKTAN_DURDURULDU = os.path.join(GOZETIM, "UZAKTAN_DURDURULDU")  # panelden durduruldu: alarm yok
+# bot_calistir.py'nin başlattığı bekçi: bot bilerek durdurulunca beklemeden kapanır
+# (elle başlatılan bekçi ise botun yeniden başlatılmasını bekler)
+BOTLA = bool(os.environ.get("BEKCI_BOTLA"))
 sys.stdout.reconfigure(encoding="utf-8", line_buffering=True)
 
 # --- Eşikler ---
@@ -78,6 +82,14 @@ def surec_yasiyor_mu(pid):
         return kod.value == 259  # STILL_ACTIVE
     except Exception:
         return True
+
+
+def bot_yasiyor_mu():
+    try:
+        pid = open(PID_DOSYASI).read().strip()
+    except Exception:
+        return False
+    return bool(pid) and surec_yasiyor_mu(pid)
 
 
 def telegram_bildir(metin):
@@ -177,10 +189,12 @@ def beklenen_sessizlik(mesaj):
 
 
 def main():
+    yeni_dosya = not os.path.exists(LOG)
     while not os.path.exists(LOG):
         time.sleep(2)
     f = open(LOG, encoding="utf-8", errors="replace")
-    if "--bastan" not in sys.argv:
+    # Dosya bekçi açıldıktan sonra oluştuysa içindeki her satır yenidir, baştan oku
+    if "--bastan" not in sys.argv and not yeni_dosya:
         f.seek(0, os.SEEK_END)
 
     son = deque(maxlen=80)
@@ -217,6 +231,9 @@ def main():
         if not satir:
             simdi = time.time()
             if os.path.exists(UZAKTAN_DURDURULDU):
+                if BOTLA and not bot_yasiyor_mu():
+                    print("Bot bilerek durduruldu, bekçi kapanıyor.")
+                    sys.exit(0)
                 # Bot panelden bilerek durduruldu: yeniden başlatılana kadar bekle, sayaçları taze tut
                 son_log_zamani = pid_bekleme_basi = simdi
                 takilma_basi = None
@@ -267,6 +284,9 @@ def main():
             son.extend(f.readlines())
             sorun("Bot çöktü (Python hatası)", metin, list(son))
         if "BOT_BITTI" in metin:
+            if BOTLA and (os.path.exists(UZAKTAN_DURDURULDU) or "bilerek" in metin):
+                print("Bot bilerek durduruldu, bekçi kapanıyor.")
+                sys.exit(0)
             sorun("Bot durdu", "Bot döngüsü sona erdi (DUR dosyası ya da durdurma).", list(son))
 
         m = SATIR.match(metin)

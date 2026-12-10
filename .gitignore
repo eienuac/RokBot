@@ -3,6 +3,7 @@ telegram_ayar.json
 # Gozetimli calistirma ciktilari
 gozetim/bot.log
 gozetim/bot.pid
+gozetim/arayuz.pid
 gozetim/sorun.txt
 gozetim/bekci_cikti.log
 gozetim/DUR

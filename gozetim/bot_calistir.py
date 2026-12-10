@@ -6,7 +6,7 @@ Kullanım:  venv\\Scripts\\python.exe -u gozetim\\bot_calistir.py [port]
 - gozetim\\DUR dosyası oluşturulursa bot güvenli şekilde durur.
 - GUI'deki bot aynı hesapta çalışırken bunu başlatmayın (tıklamalar karışır).
 - Bekçi (gozetim\bekci.py) bot ile birlikte otomatik başlar; sorun görürse Telegram'dan haber verir,
-  BEKCI_YENIDEN_SN sonra yeniden başlatılır. Ayrı süreçtir: bot süreci ölse bile bunu bildirir.
+  15 dk sonra yeniden başlatılır (gozetim/bekci_nobeti.py). Ayrı süreçtir: bot süreci ölse bile bunu bildirir.
 """
 import os
 import sys
@@ -14,7 +14,6 @@ import json
 import time
 import threading
 import traceback
-import subprocess
 
 KOK = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, KOK)
@@ -24,13 +23,11 @@ sys.stderr.reconfigure(encoding="utf-8", line_buffering=True)
 
 from core.bot_engine import BotMotoru  # noqa: E402
 from utils.logger import log_yaz  # noqa: E402
+from gozetim import bekci_nobeti  # noqa: E402
 
 GOZETIM = os.path.join(KOK, "gozetim")
 DUR_DOSYASI = os.path.join(GOZETIM, "DUR")
 PID_DOSYASI = os.path.join(GOZETIM, "bot.pid")
-BEKCI = os.path.join(GOZETIM, "bekci.py")
-BEKCI_CIKTI = os.path.join(GOZETIM, "bekci_cikti.log")
-BEKCI_YENIDEN_SN = 15 * 60  # bekçi sorun bildirdikten sonra aynı sorunu tekrar tekrar göndermesin
 
 
 def hesap_bul(port):
@@ -48,25 +45,6 @@ def dur_izle(stop_event):
             stop_event.set()
             return
         time.sleep(3)
-
-
-def bekci_nobeti(stop_event):
-    """Bekçiyi ayrı bir süreç olarak çalıştırır; sorun bildirip kapanırsa bir süre sonra yeniden başlatır.
-    Böylece bekçinin çalışması kimsenin hatırlamasına bağlı kalmaz."""
-    while not stop_event.is_set():
-        try:
-            with open(BEKCI_CIKTI, "a", encoding="utf-8") as cikti:
-                surec = subprocess.Popen(
-                    [sys.executable, BEKCI], cwd=KOK, stdout=cikti, stderr=subprocess.STDOUT,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-                while surec.poll() is None:
-                    if stop_event.wait(5):
-                        return  # bot duruyor: bekçi BOT_BITTI satırını görüp kendisi kapanır
-        except Exception as e:
-            log_yaz(f"Bekçi başlatılamadı: {e}", "UYARI", etiket="Gözetim")
-        log_yaz(f"Bekçi bir sorun bildirdi (ayrıntı: gozetim/sorun.txt), "
-                f"{BEKCI_YENIDEN_SN // 60} dk sonra yeniden başlatılacak.", "SİSTEM", etiket="Gözetim")
-        stop_event.wait(BEKCI_YENIDEN_SN)
 
 
 def ekrani_acik_tut():
@@ -94,7 +72,8 @@ def main():
 
     stop_event = threading.Event()
     threading.Thread(target=dur_izle, args=(stop_event,), daemon=True).start()
-    threading.Thread(target=bekci_nobeti, args=(stop_event,), daemon=True).start()
+    threading.Thread(target=bekci_nobeti.nobet, args=(stop_event,),
+                     kwargs={"log": lambda m, t: log_yaz(m, t, etiket="Gözetim")}, daemon=True).start()
     log_yaz(f"Gözetimli çalıştırma başladı (port {port}, pid {os.getpid()}).", "SİSTEM", etiket="Gözetim")
     try:
         BotMotoru(hesap).calistir(stop_event=stop_event)

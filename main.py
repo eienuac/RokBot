@@ -36,7 +36,18 @@ if __name__ == "__main__":
     try:
         from gui import BotApp
         uygulama = BotApp()
-        uygulama.mainloop()
+        try:
+            uygulama.mainloop()
+        finally:
+            # Arayüz bilerek kapatıldı: bekçi "bot kapandı" alarmı vermesin
+            try:
+                from gozetim import bekci_nobeti
+                bekci_nobeti.kapat()
+                pid = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gozetim", "arayuz.pid")
+                if os.path.exists(pid):
+                    os.remove(pid)
+            except Exception:
+                pass
     except Exception as e:
         log_yaz(f"Arayüz başlatılamadı: {e}", "HATA")
         # Eğer customtkinter modülü yoksa, kullanıcı için ek bilgi
@@ -44,4 +55,4 @@ if __name__ == "__main__":
             print("\nLÜTFEN ŞU KOMUTU ÇALIŞTIRIN: pip install customtkinter\n")
         
         # Ekran direkt kapanmasın diye bekleme
-        input("Kapatmak için Enter'a basın...")
+        input("Kapatmak için Enter'a basın...")

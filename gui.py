@@ -852,6 +852,37 @@ class BotApp(ctk.CTk):
             if yukle_fn:
                 self.after(200, yukle_fn)
 
+    def _bekciyi_baslat(self):
+        """İlk bot başlarken loglar gozetim/bot.log'a da yazılmaya başlar ve bekçi açılır.
+        Bekçi sorun görünce Telegram'dan haber verir; bot bilerek durdurulunca kendisi kapanır."""
+        try:
+            from utils.logger import log_dosyasina_da_yaz
+            from gozetim import bekci_nobeti
+            gozetim = os.path.join(os.path.dirname(os.path.abspath(__file__)), "gozetim")
+            log_dosyasina_da_yaz(os.path.join(gozetim, "bot.log"))
+            if getattr(self, "_bekci_nobet", None) and self._bekci_nobet["thread"].is_alive():
+                return
+            # Önceki bilerek durdurmanın işareti kalırsa bekçi hiç alarm vermez
+            for ad in ("UZAKTAN_DURDURULDU", "DUR"):
+                yol = os.path.join(gozetim, ad)
+                if os.path.exists(yol):
+                    os.remove(yol)
+            pid_dosyasi = os.path.join(gozetim, "arayuz.pid")
+            with open(pid_dosyasi, "w") as f:
+                f.write(str(os.getpid()))
+            dur = threading.Event()
+            t = threading.Thread(target=bekci_nobeti.nobet, args=(dur,),
+                                 kwargs={"pid_dosyasi": pid_dosyasi,
+                                         "log": lambda m, tur: log_yaz(m, tur, etiket="Gözetim")},
+                                 daemon=True)
+            self._bekci_nobet = {"thread": t, "dur": dur}
+            t.start()
+        except Exception as e:
+            log_yaz(f"Bekçi başlatılamadı: {e}", "UYARI")
+
+    def _calisan_bot_var_mi(self, haric=None):
+        return any(i != haric and k["thread"].is_alive() for i, k in self.bot_threads.items())
+
     def botu_baslat(self, idx):
         if idx in self.geri_cagir_suruyor:
             log_yaz(f"Hesap {idx}: Kıta geri çağırma bitmeden bot başlatılamaz.", "UYARI"); return
@@ -873,12 +904,27 @@ class BotApp(ctk.CTk):
         self.bot_threads[idx] = {"thread": thread, "stop_event": stop_event}
         w["btn_baslat"].configure(state="disabled")
         w["btn_durdur"].configure(state="normal")
+        self._bekciyi_baslat()
         thread.start()
         log_yaz(f"Hesap {idx} (Port {port}) başlatıldı.", "SİSTEM")
 
     def _motor_thread(self, ayar, stop_event, idx):
-        motor = BotMotoru(ayar)
-        motor.calistir(stop_event=stop_event)
+        try:
+            motor = BotMotoru(ayar)
+            motor.calistir(stop_event=stop_event)
+        except Exception:
+            import traceback
+            log_yaz(f"Bot beklenmeyen bir hatayla çöktü: {traceback.format_exc()[-400:]}", "HATA", etiket="Gözetim")
+        # Bekçiye haber: bilerek durdurulduysa sessizce kapanır, değilse "Bot durdu" alarmı verir
+        # (bekçi bu satırdan sonra kapanır; nöbet de biter, bot yeniden başlatılınca yeni bekçi açılır)
+        if not self._calisan_bot_var_mi(haric=idx):
+            if stop_event.is_set():
+                log_yaz("BOT_BITTI (arayüzden bilerek durduruldu)", "SİSTEM", etiket="Gözetim")
+            else:
+                log_yaz("BOT_BITTI", "SİSTEM", etiket="Gözetim")
+            nobet = getattr(self, "_bekci_nobet", None)
+            if nobet:
+                nobet["dur"].set()
         self.after(0, lambda: self._bot_durdu(idx))
 
     def botu_durdur(self, idx):
