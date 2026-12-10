@@ -204,6 +204,7 @@ export default function DurumPaneli() {
                 ["Eğitim", k.moduller.egitim_aktif && k.egitim_sonraki ? zamanlayici(k.egitim_sonraki, an) : null],
                 ["Toplama", k.moduller.rss_aktif && k.rss_sonraki ? zamanlayici(k.rss_sonraki, an) : null],
                 ["İnşaat", k.moduller.bina_aktif && k.insaat_sonraki ? zamanlayici(k.insaat_sonraki, an) : null],
+                ["Akademi", k.moduller.akademi_aktif && k.akademi_sonraki ? zamanlayici(k.akademi_sonraki, an) : null],
                 ["Rapor okuma", k.rapor_son_okuma ? goreli(k.rapor_son_okuma * 1000 - an) : null],
               ].filter(([, deger]) => deger).map(([ad, deger]) => (
                 <div key={ad} className="bilgi"><dt>{ad}</dt><dd>{deger}</dd></div>

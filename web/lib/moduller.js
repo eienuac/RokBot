@@ -7,6 +7,7 @@ export const MODULLER = [
   ["hastane_aktif", "Hastane"],
   ["gorev_aktif", "Görevler"],
   ["kesif_aktif", "Keşif"],
+  ["akademi_aktif", "Akademi araştırması"],
   ["rapor_aktif", "Rapor okuma"],
   ["karakter_dongusu", "Karakter döngüsü"],
   ["yorgunluk_aktif", "Yorgunluk / mola"],

@@ -40,7 +40,7 @@ PYTHON = os.path.join(KOK, "venv", "Scripts", "python.exe")
 HIZLI_SN, YAVAS_SN, SINYAL_SN = 10, 1800, 20
 LOG_SATIRI = 250
 MODULLER = ["rss_aktif", "egitim_aktif", "bina_aktif", "barbar_aktif", "hastane_aktif", "gorev_aktif",
-            "kesif_aktif", "rapor_aktif", "karakter_dongusu", "yorgunluk_aktif"]
+            "kesif_aktif", "rapor_aktif", "karakter_dongusu", "yorgunluk_aktif", "akademi_aktif"]
 SATIR = re.compile(r"^\[(\d\d:\d\d:\d\d)\] (?:\[[^\]]*\] )?\[([^\]]+)\] -> (.*)$")
 
 
@@ -155,12 +155,15 @@ def karakterler(port):
         moduller = {}
         for k in MODULLER:
             varsayilan = True if k in ("yorgunluk_aktif", "rapor_aktif") else genel.get(k, True)
+            if k == "akademi_aktif":
+                varsayilan = False  # karakter başına seçilir, genel ayardan devralınmaz
             moduller[k] = bool(ozel.get(k, varsayilan))
         liste.append({
             "ad": ad, "aktif": ad == aktif, "moduller": moduller,
             "egitim_sonraki": v.get("egitim_sonraki_kontrol"),
             "rss_sonraki": v.get("rss_sonraki_kontrol"),
             "insaat_sonraki": v.get("insaat_sonraki_kontrol"),
+            "akademi_sonraki": v.get("akademi_sonraki_kontrol"),
             "rapor_son_okuma": v.get("rapor_son_okuma"),
             "barbar_level": v.get("barbar_level"),
         })

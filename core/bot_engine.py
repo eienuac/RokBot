@@ -95,6 +95,15 @@ class BotMotoru:
             return max(0, sonraki - time.time())
         return self.tracker.kalan_sure_sn("rss", self._cooldown_sn("rss_dk"))
 
+    def _akademi_kalan_sn(self):
+        """Akademi görevine kalan süre: başlatılan araştırmanın bitişi ya da okunan kalan süre (bu karakter için).
+        Kapsamdaki bütün araştırmalar bittiyse sonsuz; hiç bakılmadıysa hemen."""
+        durum = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi())
+        if durum.get("akademi", {}).get("tamam"):
+            return float("inf")
+        sonraki = durum.get("akademi_sonraki_kontrol")
+        return max(0, sonraki - time.time()) if sonraki else 0
+
     def _rss_suresi_bekleniyor(self):
         """Bu karakterde bütün kıtalar dışarıda ve dönüş zamanı biliniyorsa True (karakter döngüsü toplamayı beklemez)."""
         sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("rss_sonraki_kontrol")
@@ -121,9 +130,12 @@ class BotMotoru:
                 continue
             durum = self.karakter_ayarlarini_yukle(ad)
             char_mod = durum.get("moduller", {})
-            def acik(a): return char_mod.get(a, moduller.get(a, True))
-            for anahtar, modul in (("egitim_sonraki_kontrol", "egitim_aktif"), ("rss_sonraki_kontrol", "rss_aktif")):
+            def acik(a): return bool(char_mod.get(a, False)) if a == "akademi_aktif" else char_mod.get(a, moduller.get(a, True))
+            for anahtar, modul in (("egitim_sonraki_kontrol", "egitim_aktif"), ("rss_sonraki_kontrol", "rss_aktif"),
+                                   ("akademi_sonraki_kontrol", "akademi_aktif")):
                 zaman = durum.get(anahtar)
+                if modul == "akademi_aktif" and durum.get("akademi", {}).get("tamam"):
+                    continue
                 if zaman and acik(modul):
                     kalan = zaman - simdi
                     if en_iyi is None or kalan < en_iyi[1]:
@@ -475,6 +487,9 @@ class BotMotoru:
                     # Anti-Cheat: yorgunluk_aktif varsayılan True (eski: GUI'den geliyordu)
                     if anahtar == "yorgunluk_aktif":
                         varsayilan = True
+                    if anahtar == "akademi_aktif":
+                        # Karakter başına seçilir: genel ayar (arayüzde o an seçili karakterin kutusu) devralınmaz
+                        return bool(char_mod.get(anahtar, False))
                     return char_mod.get(anahtar, moduller.get(anahtar, varsayilan))
 
                 def diger_hazir():
@@ -516,6 +531,8 @@ class BotMotoru:
                     gorev_hazir = True
                 elif mod_aktif("hastane_aktif") and self.tracker.hazir_mi(f"hastane_{aktif_karakter}", self._cooldown_sn("hastane_dk")):
                     gorev_hazir = True
+                elif mod_aktif("akademi_aktif", False) and self._akademi_kalan_sn() <= 0:
+                    gorev_hazir = True
                 elif mod_aktif("gorev_aktif") and self.tracker.hazir_mi(f"gorev_{aktif_karakter}", self._cooldown_sn("gorev_dk")):
                     gorev_hazir = True
                 elif mod_aktif("kesif_aktif") and self.tracker.hazir_mi("kesif", self._cooldown_sn("kesif_dk")):
@@ -536,6 +553,7 @@ class BotMotoru:
                         if diger:
                             min_bekleme = min(min_bekleme, max(1, diger[1]))
                     if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn(f"hastane_{aktif_karakter}", self._cooldown_sn("hastane_dk")))
+                    if mod_aktif("akademi_aktif", False): min_bekleme = min(min_bekleme, self._akademi_kalan_sn())
                     if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn(f"gorev_{aktif_karakter}", self._cooldown_sn("gorev_dk")))
                     if mod_aktif("kesif_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("kesif", self._cooldown_sn("kesif_dk")))
                     
@@ -592,7 +610,7 @@ class BotMotoru:
 
                 # 2. DİĞER GÖREVLERİN SIRASINI KARIŞTIR (Heuristic tespiti engellemek için)
                 # Karakter değişimi karıştırılmaz, her zaman en sonda: önce bu karakterin görevleri yapılsın
-                gorev_listesi = ["barbar_ve_rss", "egitim", "bina", "hastane", "gorev", "kesif"]
+                gorev_listesi = ["barbar_ve_rss", "egitim", "bina", "hastane", "gorev", "kesif", "akademi"]
                 random.shuffle(gorev_listesi)
                 
                 # Anti-Cheat: Bazen tüm görevleri değil, sadece bir kısmını kontrol et
@@ -739,6 +757,18 @@ class BotMotoru:
                                 hastane.baslat()
                                 self.tracker.guncelle(f"hastane_{aktif_karakter}")
                                 self.log(f"Hastane Kontrolü tamamlandı. Sonraki: {self._cooldown_sn('hastane_dk')//60} dk sonra.", "UYARI")
+                                self.kurtarma_kontrolu()
+
+                        elif gorev_adi == "akademi":
+                            if mod_aktif("akademi_aktif", False) and self._akademi_kalan_sn() <= 0:
+                                self.log(">>> GÖREV: Akademi Araştırması başlıyor...", "SİSTEM")
+                                from tasks.academy import AkademiGorevi
+                                akademi = AkademiGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller,
+                                                        durum=char_state.get("akademi"))
+                                akademi.baslat()
+                                akademi.durum["tamam"] = akademi.tamam
+                                self._karakter_ayari_yaz("akademi", akademi.durum)
+                                self._karakter_ayari_yaz("akademi_sonraki_kontrol", akademi.sonraki_kontrol)
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "gorev":

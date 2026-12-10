@@ -315,13 +315,15 @@ class BotApp(ctk.CTk):
 
             ctk.CTkLabel(ayar_frame, text="── Sürekli Görevler ──", font=ctk.CTkFont(size=11, weight="bold")).pack(pady=(8, 2))
 
-            def mod_satir(ebeveyn, etiket, mod_key):
+            def mod_satir(ebeveyn, etiket, mod_key, varsayilan=True):
                 fr = ctk.CTkFrame(ebeveyn, fg_color="transparent"); fr.pack(fill="x", pady=1)
-                var = ctk.BooleanVar(value=True)
+                var = ctk.BooleanVar(value=varsayilan)
                 ctk.CTkCheckBox(fr, text=etiket, variable=var, width=195).pack(side="left")
                 cw[f"chk_{mod_key}"] = var
 
             mod_satir(ayar_frame, "🔭 Otomatik Keşifçi", "kesif_aktif")
+            # Toplamayı hızlandıran araştırmalar (Tekerlek'e kadar); hangi karakterde yapılacağını kullanıcı seçer
+            mod_satir(ayar_frame, "🎓 Akademi Araştırması", "akademi_aktif", varsayilan=False)
             
             # Barbar (level ayarı ile)
             barbar_fr = ctk.CTkFrame(ayar_frame, fg_color="transparent"); barbar_fr.pack(fill="x", pady=1)
@@ -355,9 +357,10 @@ class BotApp(ctk.CTk):
             # Modülleri yükle
             m = data.get("moduller", {})
             for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
-                         "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif"]:
+                         "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif",
+                         "akademi_aktif"]:
                 chk = cw.get(f"chk_{key}")
-                if chk: chk.set(m.get(key, True))
+                if chk: chk.set(m.get(key, key != "akademi_aktif"))
             
             # Cooldownları yükle
             cd = data.get("cooldownlar", {})
@@ -434,7 +437,8 @@ class BotApp(ctk.CTk):
             # Modüller
             data["moduller"] = {}
             for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
-                         "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif"]:
+                         "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif",
+                         "akademi_aktif"]:
                 chk = cw.get(f"chk_{key}")
                 if chk: data["moduller"][key] = chk.get()
             
@@ -785,7 +789,8 @@ class BotApp(ctk.CTk):
         # Modülleri karakter widget'larından oku
         moduller = {}
         for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
-                     "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif"]:
+                     "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif",
+                         "akademi_aktif"]:
             chk = cw.get(f"chk_{key}")
             moduller[key] = bool(chk.get()) if chk else True
         
