@@ -104,6 +104,17 @@ class BotMotoru:
         sonraki = durum.get("akademi_sonraki_kontrol")
         return max(0, sonraki - time.time()) if sonraki else 0
 
+    def _sehir_kaynak_kalan_sn(self):
+        """Şehir kaynak balonlarını toplamaya kalan süre (bu karakter için). Karakter ilk kez görülüyorsa
+        rastgele bir ilk zaman kurulur; sonra her toplamadan sonra 3-8 saat arası rastgele (günde ~3-8 kez)."""
+        from tasks.city_resources import sonraki_zaman
+        ad = self.get_aktif_karakter_adi()
+        sonraki = self.karakter_ayarlarini_yukle(ad).get("sehir_kaynak_sonraki")
+        if not sonraki:
+            sonraki = sonraki_zaman(ilk=True)
+            self._karakter_ayari_yaz("sehir_kaynak_sonraki", sonraki)
+        return max(0, sonraki - time.time())
+
     def _rss_suresi_bekleniyor(self):
         """Bu karakterde bütün kıtalar dışarıda ve dönüş zamanı biliniyorsa True (karakter döngüsü toplamayı beklemez)."""
         sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("rss_sonraki_kontrol")
@@ -535,6 +546,8 @@ class BotMotoru:
                     gorev_hazir = True
                 elif mod_aktif("gorev_aktif") and self.tracker.hazir_mi(f"gorev_{aktif_karakter}", self._cooldown_sn("gorev_dk")):
                     gorev_hazir = True
+                elif mod_aktif("sehir_kaynak_aktif") and self._sehir_kaynak_kalan_sn() <= 0:
+                    gorev_hazir = True
                 elif mod_aktif("kesif_aktif") and self.tracker.hazir_mi("kesif", self._cooldown_sn("kesif_dk")):
                     gorev_hazir = True
 
@@ -554,6 +567,7 @@ class BotMotoru:
                             min_bekleme = min(min_bekleme, max(1, diger[1]))
                     if mod_aktif("hastane_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn(f"hastane_{aktif_karakter}", self._cooldown_sn("hastane_dk")))
                     if mod_aktif("akademi_aktif", False): min_bekleme = min(min_bekleme, self._akademi_kalan_sn())
+                    if mod_aktif("sehir_kaynak_aktif"): min_bekleme = min(min_bekleme, self._sehir_kaynak_kalan_sn())
                     if mod_aktif("gorev_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn(f"gorev_{aktif_karakter}", self._cooldown_sn("gorev_dk")))
                     if mod_aktif("kesif_aktif"): min_bekleme = min(min_bekleme, self.tracker.kalan_sure_sn("kesif", self._cooldown_sn("kesif_dk")))
                     
@@ -610,7 +624,7 @@ class BotMotoru:
 
                 # 2. DİĞER GÖREVLERİN SIRASINI KARIŞTIR (Heuristic tespiti engellemek için)
                 # Karakter değişimi karıştırılmaz, her zaman en sonda: önce bu karakterin görevleri yapılsın
-                gorev_listesi = ["barbar_ve_rss", "egitim", "bina", "hastane", "gorev", "kesif", "akademi"]
+                gorev_listesi = ["barbar_ve_rss", "egitim", "bina", "hastane", "gorev", "kesif", "akademi", "sehir_kaynak"]
                 random.shuffle(gorev_listesi)
                 
                 # Anti-Cheat: Bazen tüm görevleri değil, sadece bir kısmını kontrol et
@@ -769,6 +783,17 @@ class BotMotoru:
                                 akademi.durum["tamam"] = akademi.tamam
                                 self._karakter_ayari_yaz("akademi", akademi.durum)
                                 self._karakter_ayari_yaz("akademi_sonraki_kontrol", akademi.sonraki_kontrol)
+                                self.kurtarma_kontrolu()
+
+                        elif gorev_adi == "sehir_kaynak":
+                            if mod_aktif("sehir_kaynak_aktif") and self._sehir_kaynak_kalan_sn() <= 0:
+                                self.log(">>> GÖREV: Şehir Kaynakları başlıyor...", "SİSTEM")
+                                from tasks.city_resources import SehirKaynakGorevi, sonraki_zaman
+                                kaynak = SehirKaynakGorevi(port=self.port, stop_event=stop_event, goz=self.goz, eller=self.eller)
+                                kaynak.baslat()
+                                sonraki = sonraki_zaman()
+                                self._karakter_ayari_yaz("sehir_kaynak_sonraki", sonraki)
+                                self.log(f"Şehir kaynakları bitti. Sonraki: {time.strftime('%H:%M', time.localtime(sonraki))}.", "UYARI")
                                 self.kurtarma_kontrolu()
 
                         elif gorev_adi == "gorev":

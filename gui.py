@@ -324,6 +324,7 @@ class BotApp(ctk.CTk):
             mod_satir(ayar_frame, "🔭 Otomatik Keşifçi", "kesif_aktif")
             # Toplamayı hızlandıran araştırmalar (Tekerlek'e kadar); hangi karakterde yapılacağını kullanıcı seçer
             mod_satir(ayar_frame, "🎓 Akademi Araştırması", "akademi_aktif", varsayilan=False)
+            mod_satir(ayar_frame, "🌾 Şehir Kaynaklarını Topla", "sehir_kaynak_aktif")
             
             # Barbar (level ayarı ile)
             barbar_fr = ctk.CTkFrame(ayar_frame, fg_color="transparent"); barbar_fr.pack(fill="x", pady=1)
@@ -358,7 +359,7 @@ class BotApp(ctk.CTk):
             m = data.get("moduller", {})
             for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
                          "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif",
-                         "akademi_aktif"]:
+                         "akademi_aktif", "sehir_kaynak_aktif"]:
                 chk = cw.get(f"chk_{key}")
                 if chk: chk.set(m.get(key, key != "akademi_aktif"))
             
@@ -438,7 +439,7 @@ class BotApp(ctk.CTk):
             data["moduller"] = {}
             for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
                          "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif",
-                         "akademi_aktif"]:
+                         "akademi_aktif", "sehir_kaynak_aktif"]:
                 chk = cw.get(f"chk_{key}")
                 if chk: data["moduller"][key] = chk.get()
             
@@ -790,7 +791,7 @@ class BotApp(ctk.CTk):
         moduller = {}
         for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
                      "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif",
-                         "akademi_aktif"]:
+                         "akademi_aktif", "sehir_kaynak_aktif"]:
             chk = cw.get(f"chk_{key}")
             moduller[key] = bool(chk.get()) if chk else True
         
