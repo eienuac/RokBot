@@ -11,6 +11,10 @@ import ctypes.wintypes
 from utils.logger import log_yaz
 from core.adb_client import EmulatorBaglantisi
 
+# Kıta paneli simgesinin ekrandaki sabit yeri (1920x1080)
+KITA_PANELI_IKON = (1771, 221)
+
+
 class BITMAPINFOHEADER(ctypes.Structure):
     _fields_ = [
         ("biSize", ctypes.wintypes.DWORD),
@@ -497,6 +501,15 @@ class EkranOkuyucu:
                 break
             time.sleep(1.2)
         if not ikon:
+            # Simge, şehirdeki bir kaynak balonunun altında kalabiliyor (kamera kaymışken; eşleşme 0.849 oldu):
+            # sayı panelin sabit yerinden okunur, geçerli bir "n/m" çıkarsa kabul edilir
+            self.ekran_goruntusu_al(force=True)
+            metin = self._kita_sayisi_beyaz_oku(*KITA_PANELI_IKON)
+            m = re.search(r'(\d)\s*/\s*(\d)', metin)
+            if m:
+                disarida, toplam = int(m.group(1)), int(m.group(2))
+                if 1 <= toplam <= 6 and 0 <= disarida <= toplam:
+                    return disarida, toplam
             # Teşhis: panel neden görünmüyor? (gözetimli çalıştırmada son durumu sakla)
             try:
                 if os.path.isdir("gozetim") and self.son_ekran_goruntusu is not None:
