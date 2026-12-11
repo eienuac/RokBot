@@ -34,7 +34,7 @@ VARSAYILAN_COOLDOWN = {
     "bina_dk":     180,
     "karakter_dk": 90,
     "mola_dk":     45,
-    "gorev_dk":    60,
+    "gorev_dk":    240,
     "hastane_dk":  15,
     "barbar_dk":   20, # AP kontrol sıklığı (dakika)
     "kesif_dk":    15, # Keşifçi kontrol sıklığı (dakika)

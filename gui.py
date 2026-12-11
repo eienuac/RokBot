@@ -311,7 +311,7 @@ class BotApp(ctk.CTk):
             cd_satir(ayar_frame, "🏥 Otomatik Hastane", "hastane_aktif", "hastane", 15)
             cd_satir(ayar_frame, "👥 Karakter Döngüsü", "karakter_dongusu", "karakter", 10)
             cd_satir(ayar_frame, "😴 Dinamik Mola", "yorgunluk_aktif", "mola", 45)
-            cd_satir(ayar_frame, "📋 Görevleri Al", "gorev_aktif", "gorev", 60)
+            cd_satir(ayar_frame, "📋 Görevleri Al", "gorev_aktif", "gorev", 240)
 
             ctk.CTkLabel(ayar_frame, text="── Sürekli Görevler ──", font=ctk.CTkFont(size=11, weight="bold")).pack(pady=(8, 2))
 
@@ -364,7 +364,7 @@ class BotApp(ctk.CTk):
             
             # Cooldownları yükle
             cd = data.get("cooldownlar", {})
-            cd_defaults = {"rss": 30, "egitim": 40, "bina": 1, "karakter": 10, "mola": 45, "gorev": 60, "hastane": 15}
+            cd_defaults = {"rss": 30, "egitim": 40, "bina": 1, "karakter": 10, "mola": 45, "gorev": 240, "hastane": 15}
             for key, default in cd_defaults.items():
                 entry = cw.get(f"cd_{key}")
                 if entry:
@@ -796,7 +796,7 @@ class BotApp(ctk.CTk):
         
         # Cooldownları karakter widget'larından oku
         cooldownlar = {}
-        cd_defaults = {"rss": 30, "egitim": 40, "bina": 1, "karakter": 10, "mola": 45, "gorev": 60, "hastane": 15}
+        cd_defaults = {"rss": 30, "egitim": 40, "bina": 1, "karakter": 10, "mola": 45, "gorev": 240, "hastane": 15}
         for key, default in cd_defaults.items():
             entry = cw.get(f"cd_{key}")
             try: cooldownlar[f"{key}_dk"] = int(entry.get()) if entry else default
