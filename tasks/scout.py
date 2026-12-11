@@ -205,7 +205,10 @@ class KesifciGorevi:
                 else:
                     # Şehirdeyiz ama menü açık olabilir, boş bir alana tıkla
                     self.log("Ekranı temizlemek için boş alana tıklanıyor.", "GİZLİ")
-                    self.eller.insansi_tikla(1000, 500, genislik=150, yukseklik=150)
+                    from utils import dokunma
+                    nokta = dokunma.duz_nokta(self.goz.ekran_goruntusu_al(force=True))
+                    if nokta:  # yalnızca düz zemine (binaya basıp başka pencere açmasın)
+                        self.eller.insansi_tikla(nokta[0], nokta[1], genislik=30, yukseklik=30)
                     rastgele_bekle(1.0, 1.5)
             
             break

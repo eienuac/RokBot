@@ -72,6 +72,19 @@ class EmulatorBaglantisi:
         except Exception:
             return False
 
+    def oyunu_arka_plana_al(self, kapat=False):
+        """Ana ekran tuşuna basılmış gibi ana ekrana döner (oyun arka plana geçer, ekran kilitleyen oyuncu gibi).
+        kapat=True: ardından arka plandaki oyun süreci sonlandırılır (gece telefonun belleği boşaltması gibi;
+        am kill yalnızca arka plandaki süreci öldürür, ön plandakine dokunmaz)."""
+        try:
+            self.adb_kabuk("am start -a android.intent.action.MAIN -c android.intent.category.HOME", zaman_asimi=15)
+            if kapat:
+                time.sleep(random.uniform(2.0, 6.0))
+                self.adb_kabuk(f"am kill {self.OYUN_PAKETI}", zaman_asimi=15)
+            return True
+        except Exception:
+            return False
+
     def insansi_tikla(self, merkez_x, merkez_y, genislik=0, yukseklik=0, standart_sapma=5,
                       hizli_mod=False, basili_tut_ms=None, iskalama=False):
         """
@@ -91,18 +104,67 @@ class EmulatorBaglantisi:
 
         sapma_x, sapma_y = self._hedef_noktasi(merkez_x, merkez_y, genislik, yukseklik, yorgunluk)
 
-        # İmleci hedefe götürme süresi (Fitts yasası): uzak ve küçük hedef daha uzun sürer
-        time.sleep(self._hedefe_gitme_suresi(sapma_x, sapma_y, genislik, yukseklik, hizli_mod) * yorgunluk)
+        # İmleci hedefe götürme süresi (Fitts yasası): uzak ve küçük hedef daha uzun sürer.
+        # Bu sürenin içinde dokunuştan önceki ekran alınır (ekranın tepkisini görmek için).
+        gitme = self._hedefe_gitme_suresi(sapma_x, sapma_y, genislik, yukseklik, hizli_mod) * yorgunluk
+        bas = time.perf_counter()
+        once = None
+        if not hizli_mod and self.goz is not None:
+            try:
+                once = self.goz.ekran_goruntusu_al(force=True)
+            except Exception:
+                once = None
+        time.sleep(max(0.0, gitme - (time.perf_counter() - bas)))
 
         # sendevent altyapısı (InputManager üzerinden)
         self.input_manager.human_tap(sapma_x, sapma_y, variance=0, hold_time_ms=basili_tut_ms)
 
-        # Global insansı bekleme (Eğer hızlı mod açıksa sadece çok kısa bekle)
+        # Dokunuştan sonra: hızlı modda çok kısa; yoksa ekran oturana kadar bakılır, sonra insan tepki süresi
         if hizli_mod:
             time.sleep(log_normal_suresi(0.05, 0.15))
+        elif once is not None:
+            self._ekran_oturana_kadar(once)
+            time.sleep(self._tepki_suresi() * yorgunluk)
         else:
             time.sleep(log_normal_suresi(0.3, 2.0) * yorgunluk)
         return True
+
+    @staticmethod
+    def _tepki_suresi():
+        """Ekrandaki değişimi gördükten sonra bir sonraki işe geçme süresi (görsel tepki + karar), sn.
+        Ortanca ~0.4 sn, sağa çarpık; ara sıra okuma/bakınma payı."""
+        sure = random.lognormvariate(math.log(0.4), 0.45)
+        if random.random() < 0.12:
+            sure += random.uniform(0.5, 1.8)
+        return min(3.0, max(0.18, sure))
+
+    def _ekran_oturana_kadar(self, once, en_cok=4.0):
+        """Dokunuşun ekrandaki sonucunu bekler: ekran değişip durulana kadar (pencere açıldı, yükleme bitti)
+        ya da 0.7 sn içinde hiç değişmezse (görünür bir şey olmadı). Bekleme gerçek yükleme süresine bağlı olur:
+        hızlı açılan pencerede kısa, yavaş yüklenen ekranda uzun. Dönüş: ekran değişti mi."""
+        bas = time.perf_counter()
+        onceki = once
+        degisti = False
+        sakin = 0
+        while time.perf_counter() - bas < en_cok:
+            time.sleep(random.uniform(0.09, 0.16))
+            try:
+                simdi = self.goz.ekran_goruntusu_al(force=True)
+            except Exception:
+                return degisti
+            if simdi is None:
+                return degisti
+            if dokunma.degisim_orani(once, simdi) > 0.02:
+                degisti = True
+            adim = dokunma.degisim_orani(onceki, simdi)
+            onceki = simdi
+            if degisti:
+                sakin = sakin + 1 if adim < 0.006 else 0
+                if sakin >= 2:  # iki ardışık durgun kare: animasyon bitti
+                    return True
+            elif time.perf_counter() - bas > 0.7:
+                return False
+        return degisti
 
     def _iskala(self, mx, my, gen, yuk):
         """Düğmeyi kaçırır: hemen yanındaki düz zemine dokunur, fark edip asıl düğmeye basılır.
@@ -262,7 +324,7 @@ class EmulatorBaglantisi:
             sure += log_normal_suresi(0.2, 0.8)
         return min(2.5, max(0.05, sure))
 
-    def insansi_kaydir(self, x1, y1, x2, y2, duration_ms=None):
+    def insansi_kaydir(self, x1, y1, x2, y2, duration_ms=None, firlat=False):
         """
         Kaydırır. Çağıran hep aynı noktaları verse de her seferinde farklı yerden başlanır:
         iki uç birlikte rastgele kaydırılır (mesafe ve yön korunur), uzunluk ve açı da hafifçe oynar.
@@ -278,6 +340,6 @@ class EmulatorBaglantisi:
         x1, y1 = sinir(x1 + ox, y1 + oy)
         x2, y2 = sinir(x2 + ox + ex, y2 + oy + ey)
         dokunma.etkinlik()
-        self.input_manager.human_swipe(x1, y1, x2, y2, duration_ms=duration_ms)
+        self.input_manager.human_swipe(x1, y1, x2, y2, duration_ms=duration_ms, firlat=firlat)
         # Kaydırma sonrası insani bekleme
         time.sleep(log_normal_suresi(0.8, 1.5) * dokunma.yorgunluk_carpani())

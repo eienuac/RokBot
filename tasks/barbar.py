@@ -2,7 +2,7 @@ import time
 import random
 import re
 from utils.logger import log_yaz
-from utils.humanizer import rastgele_bekle, log_normal_suresi
+from utils.humanizer import rastgele_bekle, log_normal_suresi, oynat, seri_basis_arasi
 from vision.screen_reader import EkranOkuyucu
 from core.adb_client import EmulatorBaglantisi
 from utils.navigation import sehre_don_garanti
@@ -233,7 +233,7 @@ class BarbarAvcisi:
         bitis = time.time() + on_bekleme
         while time.time() < bitis:
             if self.stop_kontrol(): return False
-            time.sleep(1.0 * random.uniform(0.85, 1.2))
+            time.sleep(oynat(1.0))
         caocao_ready = self._buton_bekle("caocao_tamamlandi.png", timeout=bekleme - on_bekleme, interval=4.0)
 
         if self.stop_kontrol(): return False  # Durdurma sinyali "kıta öldü" sayılmasın
@@ -364,7 +364,7 @@ class BarbarAvcisi:
                 hedef_y = caocao["y"]
                 
                 self.eller.insansi_tikla(hedef_x, hedef_y, genislik=caocao.get("w", 30), yukseklik=caocao.get("h", 30))
-                time.sleep(0.2 * random.uniform(0.85, 1.2)) # Küçük bir ara
+                time.sleep(oynat(0.2)) # Küçük bir ara
                 self.eller.insansi_tikla(hedef_x, hedef_y, genislik=caocao.get("w", 30), yukseklik=caocao.get("h", 30))
                 secildi = True
             else:
@@ -415,7 +415,7 @@ class BarbarAvcisi:
                 if self.stop_event:
                     self.stop_event.wait(1)
                 else:
-                    time.sleep(1 * random.uniform(0.85, 1.2))
+                    time.sleep(oynat(1))
                 hala_var = self.fresh_bul("barbar_intikal_et.png", threshold=0.60)
                 if not hala_var:
                     hala_var = self.fresh_bul("intikal_et_butonu.png", threshold=0.60)
@@ -429,7 +429,7 @@ class BarbarAvcisi:
                     self.log("İntikal butonuna basıldı ama hala ekranda, tekrar deneniyor...", "UYARI")
             
             self.log(f"İntikal butonu henüz gelmedi, ordu seçimi tekrar deneniyor (Deneme {deneme+1}/4)...", "BİLGİ")
-            time.sleep(0.5 * random.uniform(0.85, 1.2))
+            time.sleep(oynat(0.5))
 
         self.log("Ordu gönderimi başarısız oldu!", "HATA")
         self._ekrani_temizle()
@@ -456,7 +456,7 @@ class BarbarAvcisi:
             if time.time() - start > 3.0 and time.time() - start < 4.0:
                 self.eller.insansi_tikla(merkez_x=960, merkez_y=540, genislik=60, yukseklik=60)
                 rastgele_bekle(0.5, 0.8)
-            time.sleep(0.5 * random.uniform(0.85, 1.2))
+            time.sleep(oynat(0.5))
 
         # Saldır butonu bulunamadı → barbar_ara_butonu2 (ARA) var mı?
         if not _tekrar_arama:
@@ -524,7 +524,7 @@ class BarbarAvcisi:
         Okunamazsa None döner."""
         for deneme in range(4):  # Panel açılırken OCR boş dönebilir
             if deneme > 0:
-                time.sleep(0.6 * random.uniform(0.85, 1.2))
+                time.sleep(oynat(0.6))
             self.goz.ekran_goruntusu_al(force=True)  # Önbellekteki eski ekranı okumasın
             metin = self.goz.bolgesel_yazi_oku(eksi[0] - 30, eksi[1] - 70, arti[0] + 30, eksi[1] - 28, lang='eng') or ""
             bulunan = re.search(r'[Ss]e\w*\W{1,3}([0-9bB]{1,2})', metin) or re.search(r'(\d+)', metin)
@@ -566,7 +566,7 @@ class BarbarAvcisi:
             fark = self.hedef_level - mevcut
             self.log(f"Panel Seviye {mevcut}, hedef {self.hedef_level}: {'+' if fark > 0 else '-'}{abs(fark)} basılıyor...", "EYLEM")
             self._butona_bas(arti if fark > 0 else eksi, abs(fark))
-            time.sleep(0.4 * random.uniform(0.85, 1.2))  # Panel güncellensin
+            time.sleep(oynat(0.4))  # Panel güncellensin
         else:
             self.log(f"3 denemede barbar seviyesi {self.hedef_level} doğrulanamadı!", "UYARI")
 
@@ -578,10 +578,10 @@ class BarbarAvcisi:
         return True
 
     def _butona_bas(self, koord, sayi):
-        for _ in range(sayi):
+        for sira in range(sayi):
             if self.stop_kontrol(): return
             self.eller.insansi_tikla(koord[0], koord[1], genislik=30, yukseklik=30, hizli_mod=True)
-            time.sleep(log_normal_suresi(0.35, 0.55))
+            time.sleep(seri_basis_arasi(sira))
 
     def _intikal_suresi_oku(self, intikal):
         """İntikal butonunun altındaki süreyi (00:05:27) saniye olarak okur. Okunamazsa None."""

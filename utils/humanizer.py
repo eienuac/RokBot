@@ -101,10 +101,37 @@ def insansi_bekle(bekleme_ms=1000):
 
 def tepki_gecikmesi():
     """Bir iş hazır olduktan sonra oyuncunun oyuna dönme gecikmesi (saniye).
-    Çoğu zaman hızlı döner, arada telefona geç bakar: %80 3-60 sn, %15 1-5 dk, %5 5-15 dk."""
+    Gündüz/akşam çoğu zaman hızlı döner (%65 5-90 sn, %25 1.5-8 dk, %10 8-30 dk).
+    Sabah erken ve gece geç saatlerde (yatmadan önce, kalkar kalkmaz) daha geç döner."""
+    saat = time.localtime().tm_hour
+    if saat >= 23 or saat < 9:
+        oranlar = (0.40, 0.75)   # %40 hızlı, %35 orta, %25 geç
+    elif 9 <= saat < 18:
+        oranlar = (0.55, 0.88)   # gündüz: işte/okulda, telefona daha seyrek bakılır
+    else:
+        oranlar = (0.65, 0.90)   # akşam: oyunun başında
     r = random.random()
-    if r < 0.80:
-        return min(60.0, log_normal_suresi(3, 60))
-    if r < 0.95:
-        return min(300.0, log_normal_suresi(60, 300))
-    return min(900.0, log_normal_suresi(300, 900))
+    if r < oranlar[0]:
+        return min(120.0, log_normal_suresi(5, 90))
+    if r < oranlar[1]:
+        return min(600.0, log_normal_suresi(90, 480))
+    return min(2400.0, log_normal_suresi(480, 1800))
+
+
+def oynat(saniye, sigma=0.18):
+    """Bir bekleme süresine doğal oynama: sağa çarpık (log-normal), ara sıra belirgin uzun.
+    Dar ve düz bir ±%15 bandı (uniform) yerine; sonuç saniye*0.6 ile saniye*2.2 arasında kalır."""
+    carpan = random.lognormvariate(0, sigma)
+    if random.random() < 0.04:
+        carpan *= random.uniform(1.3, 1.8)
+    return saniye * min(2.2, max(0.6, carpan))
+
+
+def seri_basis_arasi(sira):
+    """Aynı düğmeye art arda basarken iki basış arası (sn). İlk basışlar biraz yavaş, el ısınınca hızlanır;
+    ara sıra sayıyı kontrol etmek için duraklanır. Metronom gibi dar bir bant değil."""
+    taban = 0.42 if sira == 0 else (0.32 if sira < 3 else 0.26)
+    ara = min(1.0, max(0.11, random.lognormvariate(math.log(taban), 0.35)))
+    if sira > 0 and random.random() < 0.12:
+        ara += random.uniform(0.4, 1.3)
+    return ara

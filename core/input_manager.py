@@ -39,7 +39,7 @@ class InputManager:
             self.device_node = self._detect_touch_device()
 
         if InputManager._global_tracking_id == 0:
-            InputManager._global_tracking_id = random.randint(50, 300)
+            InputManager._global_tracking_id = self._tracking_id_baslangici()
 
         # Ham yazım: kabuk 64 bit ise input_event 24 bayt (timeval 2x8), 32 bit ise 16 bayt
         self.ham_yazim = False
@@ -88,6 +88,42 @@ class InputManager:
                 return adaylar[tercih]
         return None
 
+    def _tid_dosyasi(self):
+        return f"tracking_id_{self.port}.json"
+
+    def _acilis_zamani(self):
+        """Emülatörün açılış zamanı (/proc/stat btime): yeniden başladı mı anlamak için."""
+        try:
+            cikti = subprocess.run([self.adb_yolu, "-s", f"127.0.0.1:{self.port}", "shell", "grep btime /proc/stat"],
+                                   capture_output=True, text=True, timeout=5,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.split()
+            return int(cikti[1]) if len(cikti) >= 2 else None
+        except Exception:
+            return None
+
+    def _tracking_id_baslangici(self):
+        """Gerçek sürücüde tracking ID emülatör açıldığından beri artar; bot yeniden başlayınca geri dönmemeli.
+        Emülatör aynı açılıştaysa kaydedilen değerden devam edilir (arada elle yapılan dokunuşlar için birkaç
+        sayı atlanır); emülatör yeniden açıldıysa küçük rastgele bir değerden başlanır."""
+        import json
+        self._btime = self._acilis_zamani()
+        try:
+            with open(self._tid_dosyasi(), encoding="utf-8") as f:
+                kayit = json.load(f)
+            if self._btime and kayit.get("btime") == self._btime:
+                return int(kayit["id"]) + random.randint(3, 40)
+        except Exception:
+            pass
+        return random.randint(50, 300)
+
+    def _tracking_id_kaydet(self):
+        import json
+        try:
+            with open(self._tid_dosyasi(), "w", encoding="utf-8") as f:
+                json.dump({"id": InputManager._global_tracking_id, "btime": getattr(self, "_btime", None)}, f)
+        except Exception:
+            pass
+
     def _next_tracking_id(self):
         """Anti-Cheat: Monoton artan tracking ID üretir.
         Gerçek touch driver'lar tracking ID'yi 0,1,2,3... şeklinde artırır.
@@ -97,6 +133,7 @@ class InputManager:
         # Taşmayı önle (gerçek driver'lar da wraparound yapar)
         if InputManager._global_tracking_id > 65535:
             InputManager._global_tracking_id = 0
+        self._tracking_id_kaydet()
         return InputManager._global_tracking_id
 
     def _detect_touch_device(self):
@@ -414,10 +451,12 @@ class InputManager:
     # ------------------------------------------------------------------
     # Kaydırma
     # ------------------------------------------------------------------
-    def human_swipe(self, x1, y1, x2, y2, duration_ms=None):
+    def human_swipe(self, x1, y1, x2, y2, duration_ms=None, firlat=False):
         """Fareyle sürükleme: hafif kavisli yol (kavis kaydırma yönüne dik), minimum-sarsıntı hız profili
         (yavaş başlar, hızlanır, sona doğru yavaşlar), ~60 Hz kareler, sonda kısa duraklama ve bırakma
-        (sonda durulduğu için liste/harita fırlatılmaz, kaydırma mesafesi korunur)."""
+        (sonda durulduğu için liste/harita fırlatılmaz, kaydırma mesafesi korunur).
+        firlat=True: hareket henüz hızlıyken (yolun %55-80'inde) duraksamadan bırakılır: harita kayarak devam eder.
+        Yalnızca kaydırma mesafesinin önemli olmadığı yerlerde (haritada gezinme)."""
         if not duration_ms:
             duration_ms = random.randint(450, 950)
         sure = max(0.12, duration_ms / 1000.0)
@@ -441,7 +480,9 @@ class InputManager:
 
         t = 0.0
         tau = 0.0
-        while tau < 1.0:
+        kesme = random.uniform(0.55, 0.8) if firlat else 1.0
+        son_nokta = (x1, y1)
+        while tau < kesme:
             # Son kare de tam bir kare aralığı sonra gelir (kırpılmış kısa aralık 60 Hz örneklemede olmaz)
             dt = self._kare_araligi()
             t += dt
@@ -449,6 +490,7 @@ class InputManager:
             tau = min(1.0, t / sure)
             u = 10 * tau ** 3 - 15 * tau ** 4 + 6 * tau ** 5  # minimum-sarsıntı profili
             px, py = nokta(u)
+            son_nokta = (px, py)
             if tau < 1.0:  # el titremesi (son nokta tam hedefte)
                 px += random.gauss(0, 0.35)
                 py += random.gauss(0, 0.35)
@@ -459,6 +501,12 @@ class InputManager:
                 bekleyen = 0.0
                 konum = yeni
 
+        if firlat:
+            # Hareket halindeyken bırak: bir kare aralığı sonra
+            plan.append((bekleyen + self._kare_araligi(), self._birakma_karesi()))
+            self._oynat(plan)
+            self.last_x, self.last_y = int(son_nokta[0]), int(son_nokta[1])
+            return
         # Hedefte kısa duraklama, sonra bırak
         plan.append((bekleyen + random.uniform(0.07, 0.18), self._birakma_karesi()))
         self._oynat(plan)

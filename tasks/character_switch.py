@@ -4,7 +4,7 @@ import time
 import random
 import cv2
 from utils.logger import log_yaz
-from utils.humanizer import rastgele_bekle, insansi_bekle
+from utils.humanizer import rastgele_bekle, insansi_bekle, oynat
 from vision.screen_reader import EkranOkuyucu
 from core.adb_client import EmulatorBaglantisi
 from utils.navigation import sehre_don_garanti
@@ -290,7 +290,7 @@ class KarakterGorevi:
                     if self.stop_event:
                         self.stop_event.wait(12)
                     else:
-                        time.sleep(12 * random.uniform(0.85, 1.2))
+                        time.sleep(oynat(12))
                     
                     # Giriş ekranı (Tap to Start) ve yükleme sürecini bekle
                     self.log("Giriş yapılıyor, şehir yüklenene kadar bekleniyor...", "BİLGİ")
@@ -318,7 +318,7 @@ class KarakterGorevi:
                         if self.stop_event:
                             self.stop_event.wait(2)
                         else:
-                            time.sleep(2 * random.uniform(0.85, 1.2))
+                            time.sleep(oynat(2))
                     
                     self.log("45 saniye geçti ama şehir yüklenemedi!", "HATA")
                     return False

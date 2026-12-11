@@ -1,8 +1,9 @@
 import time
+import math
 import random
 
 from utils.logger import log_yaz
-from utils.humanizer import rastgele_bekle, log_normal_suresi, tepki_gecikmesi
+from utils.humanizer import rastgele_bekle, log_normal_suresi, tepki_gecikmesi, oynat
 from utils.aktiflik import Sayac
 from utils.cooldown_tracker import CooldownTracker
 from utils.scheduler import OyunZamanlayici
@@ -13,6 +14,8 @@ from tasks.build import BinaGorevi
 from tasks.barbar import BarbarAvcisi
 from tasks.hospital import HastaneGorevi
 from tasks.character_switch import KarakterGorevi
+from tasks.gezinme import Gezinme
+from tasks.gelisim import Gelisim
 from utils.navigation import sehre_don_garanti, kapatma_butonu_bul
 import os
 import json
@@ -30,7 +33,7 @@ VARSAYILAN_BINA_KOORD = {
 
 VARSAYILAN_COOLDOWN = {
     "rss_dk":      60,
-    "egitim_dk":   random.randint(15, 30),
+    "egitim_dk":   22,  # her bekleme için ayrıca oynatılır (_cooldown_sn)
     "bina_dk":     180,
     "karakter_dk": 90,
     "mola_dk":     45,
@@ -58,23 +61,43 @@ class BotMotoru:
         log_yaz(mesaj, tur, etiket=f"{self.hesap_adi} ({self.port})")
 
     def _cooldown_sn(self, anahtar):
-        # Önce karakter state'inden oku (karakter bazlı cooldownlar birincil)
+        """Bekleme süresi (sn): ayardaki dakika x oynama çarpanı. Çarpan her bakışta yeniden çekilmez
+        (çekilirse döngü her baktığında yeni bir zar atar ve iş hep erken tarafta tetiklenir): bir bekleme
+        süresi boyunca sabit kalır, süre dolunca yenisi çekilir. Çarpan sağa çarpık (log-normal)."""
         aktif = self.get_aktif_karakter_adi()
+        dakika = None
         if aktif:
-            char_state = self.karakter_ayarlarini_yukle(aktif)
-            char_cd = char_state.get("cooldownlar", {})
+            char_cd = self.karakter_ayarlarini_yukle(aktif).get("cooldownlar", {})
             if anahtar in char_cd:
-                return int(char_cd[anahtar] * 60 * random.uniform(0.8, 1.2))
-        
-        # Sonra genel settings'den oku
-        cd = self.ayarlar.get("cooldownlar", {})
-        varsayilan = VARSAYILAN_COOLDOWN.get(anahtar, 60)
-        return int(cd.get(anahtar, varsayilan) * 60 * random.uniform(0.8, 1.2))
+                dakika = char_cd[anahtar]
+        if dakika is None:
+            dakika = self.ayarlar.get("cooldownlar", {}).get(anahtar, VARSAYILAN_COOLDOWN.get(anahtar, 60))
+        onbellek = self.__dict__.setdefault("_cd_carpan", {})
+        simdi = time.time()
+        anahtar_k = (aktif, anahtar)
+        kayit = onbellek.get(anahtar_k)
+        if not kayit or simdi - kayit[1] > dakika * 60 * kayit[0]:
+            kayit = (min(1.6, max(0.7, random.lognormvariate(0, 0.17))), simdi)
+            onbellek[anahtar_k] = kayit
+        return int(dakika * 60 * kayit[0])
+
+    @staticmethod
+    def _gec_fark(karakter, anahtar, zaman, olasilik=0.15):
+        """Bitişi bilinen bir işin oyuncu tarafından ne zaman fark edileceği. Aynı iş (karakter, anahtar, zaman)
+        için hep aynı sonucu verir: döngü her baktığında fikir değiştirmez. Çoğu zaman zaman olduğu gibi,
+        ara sıra 8-60 dk geç."""
+        if not zaman:
+            return zaman
+        r = random.Random(f"gec-{karakter}-{anahtar}-{int(zaman)}")
+        if r.random() >= olasilik:
+            return zaman
+        return zaman + min(90.0, 8 + r.lognormvariate(math.log(15), 0.7)) * 60
 
     def _bina_kalan_sn(self):
         """Bina görevine kalan süre. Tüm inşaatçılar doluysa ilk boşalacak inşaatçının bitiş zamanını
         (süre + 5-10 dk pay) bekler; bilinmiyorsa normal bina beklemesini kullanır."""
-        sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("insaat_sonraki_kontrol")
+        ad = self.get_aktif_karakter_adi()
+        sonraki = self._gec_fark(ad, "insaat", self.karakter_ayarlarini_yukle(ad).get("insaat_sonraki_kontrol"))
         if sonraki:
             return max(0, sonraki - time.time())
         return self.tracker.kalan_sure_sn("bina", self._cooldown_sn("bina_dk"))
@@ -98,10 +121,11 @@ class BotMotoru:
     def _akademi_kalan_sn(self):
         """Akademi görevine kalan süre: başlatılan araştırmanın bitişi ya da okunan kalan süre (bu karakter için).
         Kapsamdaki bütün araştırmalar bittiyse sonsuz; hiç bakılmadıysa hemen."""
-        durum = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi())
+        ad = self.get_aktif_karakter_adi()
+        durum = self.karakter_ayarlarini_yukle(ad)
         if durum.get("akademi", {}).get("tamam"):
             return float("inf")
-        sonraki = durum.get("akademi_sonraki_kontrol")
+        sonraki = self._gec_fark(ad, "akademi", durum.get("akademi_sonraki_kontrol"))
         return max(0, sonraki - time.time()) if sonraki else 0
 
     def _sehir_kaynak_kalan_sn(self):
@@ -148,7 +172,8 @@ class BotMotoru:
                 if modul == "akademi_aktif" and durum.get("akademi", {}).get("tamam"):
                     continue
                 if zaman and acik(modul):
-                    kalan = zaman - simdi
+                    # Öteki hesaba geçmeyi oyuncu daha sık unutur/erteler (%25)
+                    kalan = self._gec_fark(ad, "gecis-" + anahtar, zaman, olasilik=0.25) - simdi
                     if en_iyi is None or kalan < en_iyi[1]:
                         en_iyi = (ad, kalan)
         return en_iyi
@@ -211,9 +236,9 @@ class BotMotoru:
     def _unutkanlik(self, sonraki, is_adi):
         """Gerçek oyuncu her işi bittiği anda fark etmez: ara sıra (%12) 10-45 dk geç bakar.
         sonraki: işin bitiş zamanı (epoch) ya da None (bilinmiyor: dokunulmaz)."""
-        if not sonraki or random.random() >= 0.12:
+        if not sonraki or random.random() >= 0.15:
             return sonraki
-        gecikme = random.uniform(10, 45) * 60
+        gecikme = min(90.0, 8 + random.lognormvariate(math.log(15), 0.7)) * 60
         self.log(f"🙈 Bu sefer {is_adi} {int(gecikme // 60)} dk geç fark edilecek (oyuncu hemen bakmadı).", "BİLGİ")
         return sonraki + gecikme
 
@@ -259,14 +284,38 @@ class BotMotoru:
         sonuc = self.goz.ekranda_resim_bul("ap_dolum.png", threshold=0.75)
         return sonuc is not None
 
-    def oyunu_yeniden_ac(self, max_bekleme_sn=120):
+    def _uzun_bekleme_oncesi(self, sure_sn, uyku=False):
+        """Uzun bekleme (derin uyku/mola) öncesi oyuncu telefonu bırakır: oyun arka plana alınır
+        (oyun saatlerce ön planda girdisiz açık kalmaz). Gece uykusunda çoğu zaman oyun süreci de kapanır
+        (telefon belleği boşaltır): sabah oyun baştan açılır. Kısa beklemelerde oyun açık kalır."""
+        if sure_sn < 12 * 60 or random.random() >= 0.85:
+            return
+        kapat = uyku and sure_sn > 3 * 3600 and random.random() < 0.7
+        if self.eller.oyunu_arka_plana_al(kapat=kapat):
+            self._arka_planda = True
+            self.log("Oyun kapatıldı (telefon bırakıldı)." if kapat else "Oyun arka plana alındı (telefon bırakıldı).",
+                     "GİZLİ")
+
+    def _oyuna_don(self):
+        """Uzun beklemeden sonra oyun arka plandaysa açılır ve şehir yüklenene kadar beklenir."""
+        if not getattr(self, "_arka_planda", False):
+            return
+        self._arka_planda = False
+        # Ana ekranda simgeyi bulup basma süresi
+        time.sleep(log_normal_suresi(1.0, 4.0))
+        self.oyunu_yeniden_ac(max_bekleme_sn=180, sebep="Oyuna dönülüyor (arka plandan açılıyor)...")
+
+    def oyunu_yeniden_ac(self, max_bekleme_sn=120, sebep=None):
         """Oyunu başlatır ve şehir görünene kadar bekler (girişteki danışman pencerelerini geçer)."""
         import time
-        self.log("Kurtarma Protokolü: Oyun ön planda değil (kapanmış ya da başka uygulama açık), oyun açılıyor...", "UYARI")
+        if sebep:
+            self.log(sebep, "BİLGİ")
+        else:
+            self.log("Kurtarma Protokolü: Oyun ön planda değil (kapanmış ya da başka uygulama açık), oyun açılıyor...", "UYARI")
         self.eller.oyunu_ac()
         baslangic = time.time()
         while time.time() - baslangic < max_bekleme_sn:
-            time.sleep(4 * random.uniform(0.85, 1.2))
+            time.sleep(oynat(4))
             if self.eller.oyun_on_planda_mi() is False:
                 self.eller.oyunu_ac()  # Açılış sırasında başka uygulama öne geçtiyse tekrar dene
                 continue
@@ -302,7 +351,7 @@ class BotMotoru:
             devam = self.goz.ekranda_resim_bul("danisman_devam_ok.png", threshold=0.9, force=True)
             if devam:
                 self.eller.insansi_tikla(merkez_x=devam["x"], merkez_y=devam["y"], genislik=20, yukseklik=20)
-            time.sleep(3 * random.uniform(0.85, 1.2))
+            time.sleep(oynat(3))
         self.log("Kurtarma Protokolü: Yeniden bağlandıktan sonra şehir doğrulanamadı.", "HATA")
         return False
 
@@ -339,7 +388,7 @@ class BotMotoru:
             self.log("Kurtarma Protokolü: Harita/Şehir butonu bulunamadı. MENÜDE varsayılıyor...", "UYARI")
             self.log("Güvenlik amacıyla önce boşluğa tıklanıyor...", "EYLEM")
             self.eller.insansi_tikla(random.randint(50, 150), random.randint(150, 250))
-            time.sleep(1.0 * random.uniform(0.85, 1.2))
+            time.sleep(oynat(1.0))
             
             self.log("Sol alt varsayılan butona tıklanıyor (X:85, Y:995)...", "EYLEM")
             self.eller.insansi_tikla(merkez_x=85, merkez_y=995, genislik=40, yukseklik=40)
@@ -360,7 +409,7 @@ class BotMotoru:
                 if hayir:
                     self.log(f"Onay penceresi açık kalmış, HAYIR'a basılıyor (Adım {i+1})...", "EYLEM")
                     self.eller.insansi_tikla(hayir["x"], hayir["y"])
-                    time.sleep(1.5 * random.uniform(0.85, 1.2))
+                    time.sleep(oynat(1.5))
                     continue
                 # force=True: Önceki adımlarda bulunamayan butonlar 25sn soğumaya girer, kurtarma sırasında bunu atla
                 # Çarpı, kapat ve templates/kapatma/ klasöründeki tüm X'ler (teklif pencereleri vb.)
@@ -369,18 +418,18 @@ class BotMotoru:
                 if carpi:
                     self.log(f"Çarpı/Kapat bulundu, basılıyor (Adım {i+1})...", "EYLEM")
                     self.eller.insansi_tikla(carpi["x"], carpi["y"])
-                    time.sleep(1.5 * random.uniform(0.85, 1.2))
+                    time.sleep(oynat(1.5))
                 else:
                     geri = self.goz.ekranda_resim_bul("geri_butonu.png", threshold=0.7, force=True)
                     if geri:
                         self.log(f"Geri butonu bulundu, basılıyor (Adım {i+1})...", "EYLEM")
                         self.eller.insansi_tikla(geri["x"], geri["y"])
-                        time.sleep(1.5 * random.uniform(0.85, 1.2))
+                        time.sleep(oynat(1.5))
                     else:
                         self.log("Açık menü de bulunamadı. Boşluğa tıklanıyor...", "EYLEM")
                         import random
                         self.eller.insansi_tikla(random.randint(300, 800), random.randint(300, 600), genislik=100, yukseklik=100)
-                        time.sleep(1.2 * random.uniform(0.85, 1.2))
+                        time.sleep(oynat(1.2))
                 
                 # Her tıklama sonrası şehir ekranına (veya haritaya) dönüp dönmediğimizi kontrol et
                 if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
@@ -390,7 +439,7 @@ class BotMotoru:
                 if harita_btn is not None:
                     self.log("Kurtarma Protokolü: Menüden çıkınca haritaya düşüldü, şehre dönülüyor...", "UYARI")
                     self.eller.insansi_tikla(harita_btn["x"], harita_btn["y"])
-                    time.sleep(2.5 * random.uniform(0.85, 1.2))
+                    time.sleep(oynat(2.5))
                     if self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True) is not None:
                         self.log("Kurtarma Protokolü: Harita üzerinden şehre dönüldü.", "BAŞARILI")
                         return
@@ -457,6 +506,7 @@ class BotMotoru:
         self.tracker.veriler.clear()
         self.tracker._kaydet()
         self.log("Başlangıç tetiklemesi yapıldı, görevler sıfırlandı, hemen başlanıyor...", "SİSTEM")
+        self.zamanlayici.elle_baslatildi()
         # Karakter başına günlük aktif/oturum süresi (panelde gösterilir)
         self.sayac = Sayac(self.port)
         self.sayac.ilerlet(self.get_aktif_karakter_adi(), True)
@@ -482,10 +532,14 @@ class BotMotoru:
                         self.log("Mola modu: Persistent Shell kapatıldı.", "GİZLİ")
                         
                     self.sayac.ilerlet(self.get_aktif_karakter_adi(), False)
+                    pencere = self.zamanlayici.aktif_pencere()
+                    self._uzun_bekleme_oncesi(self.zamanlayici.mola_bitis_zamani - time.time(),
+                                              uyku=bool(pencere and pencere[2] == "uyku"))
                     self.zamanlayici.bekle_gerekiyorsa(stop_event)
                     self.sayac.ilerlet(self.get_aktif_karakter_adi(), True)
                     if stop_event and stop_event.is_set(): break
                     self.log("☀️ Mola bitti, oyuna geri dönülüyor!", "SİSTEM")
+                    self._oyuna_don()
                     continue
 
                 # --- Karakter tespiti ve Modüller ---
@@ -576,7 +630,7 @@ class BotMotoru:
                         
                     # Boşa bekleme yok: sıradaki iş hazır olur olmaz uyan (yalnızca birkaç saniyelik doğal rastgelelik)
                     # Çoğu zaman iş hazır olur olmaz, arada biraz geç dönülür (telefona hemen bakmayan oyuncu)
-                    bekleme = min_bekleme + tepki_gecikmesi()
+                    bekleme = self.zamanlayici.uyanma_ayarla(min_bekleme + tepki_gecikmesi())
 
                     bekleme_dk = int(bekleme // 60)
                     bekleme_sn = int(bekleme % 60)
@@ -589,11 +643,13 @@ class BotMotoru:
                         self.log("Uyku modu: Persistent Shell kapatıldı.", "GİZLİ")
                         
                     self.sayac.ilerlet(aktif_karakter, False)
+                    self._uzun_bekleme_oncesi(bekleme)
                     if stop_event:
                         if stop_event.wait(bekleme): break
                     else:
                         time.sleep(bekleme)
                     self.sayac.ilerlet(self.get_aktif_karakter_adi(), True)
+                    self._oyuna_don()
                     continue
 
                 self.sayac.ilerlet(aktif_karakter, True)
@@ -613,7 +669,7 @@ class BotMotoru:
                 # 1. KISA ARA (Mikro Mola / Dikkati Dağılma Simülasyonu)
                 if mod_aktif("yorgunluk_aktif") and self.tracker.hazir_mi("mola", self._cooldown_sn("mola_dk")):
                     self.log(">>> GÖREV: Kısa Ara / Dikkati Dağıldı...", "SİSTEM")
-                    self.dikkati_dagil()
+                    self.dikkati_dagil(stop_event)
                     self.tracker.guncelle("mola")
                     self.goz.set_gorev_modu(True)
                     try:
@@ -633,10 +689,13 @@ class BotMotoru:
                     # %25 ihtimalle sadece 2-4 görev kontrol et
                     kontrol_sayisi = random.randint(2, 4)
                     gorev_listesi = gorev_listesi[:kontrol_sayisi]
-                    # Süresi dolmuş eğitim/toplama kısmi kontrolde de atlanmaz (askerler/kıtalar boşta beklemesin)
-                    if mod_aktif("egitim_aktif") and self._egitim_kalan_sn() <= 0 and "egitim" not in gorev_listesi:
+                    # Süresi dolmuş eğitim/toplama kısmi kontrolde çoğu zaman yine yapılır, ara sıra (%30) bir sonraki
+                    # tura kalır (oyuncu bu girişte onlara bakmadı; tur sonu beklemesinden sonra yapılır)
+                    if mod_aktif("egitim_aktif") and self._egitim_kalan_sn() <= 0 and "egitim" not in gorev_listesi \
+                            and random.random() < 0.7:
                         gorev_listesi.append("egitim")
-                    if mod_aktif("rss_aktif") and self._rss_kalan_sn() <= 0 and "barbar_ve_rss" not in gorev_listesi:
+                    if mod_aktif("rss_aktif") and self._rss_kalan_sn() <= 0 and "barbar_ve_rss" not in gorev_listesi \
+                            and random.random() < 0.7:
                         gorev_listesi.append("barbar_ve_rss")
                     self.log(f"🔀 Bu döngüde kısmi kontrol: {', '.join(gorev_listesi)}", "BİLGİ")
                 else:
@@ -647,6 +706,11 @@ class BotMotoru:
                 for gorev_adi in gorev_listesi:
                     # Anti-Cheat: Görevler arası rastgele mikro-bekleme (burst pattern'i kır)
                     ara_bekleme = log_normal_suresi(2.0, 8.0)
+                    # Görevler arasında ara sıra dalgınlık (görev adımlarının içinde yok: açık pencere beklemesin)
+                    if mod_aktif("yorgunluk_aktif") and random.random() < 0.06:
+                        ek = log_normal_suresi(15, 150)
+                        self.log(f"Dalgınlık: oyuncu başka bir şeye baktı, +{int(ek)} sn.", "GİZLİ")
+                        ara_bekleme += ek
                     if stop_event:
                         if stop_event.wait(ara_bekleme): break
                     else:
@@ -676,7 +740,7 @@ class BotMotoru:
                                                 else:
                                                     self.eller.insansi_tikla(merkez_x=85, merkez_y=995, genislik=40, yukseklik=40)
                                                 import time
-                                                time.sleep(2.5 * random.uniform(0.85, 1.2))
+                                                time.sleep(oynat(2.5))
                                             else:
                                                 self.log("Zaten haritadayız, geçişe gerek yok.", "BİLGİ")
 
@@ -824,6 +888,21 @@ class BotMotoru:
                     finally:
                         self.goz.set_gorev_modu(False)
 
+                # 8b. HESAP GELİŞİMİ: VIP/Han ücretsiz sandıkları, toplama komutanlarını geliştirme
+                if mod_aktif("gelisim_aktif") and not yeni_karaktere_gecildi:
+                    self.goz.set_gorev_modu(True)
+                    try:
+                        self._gelisim_isleri()
+                        self.kurtarma_kontrolu()
+                    except Exception as e:
+                        self.log(f"Hesap gelişimi sırasında hata oluştu: {e} — devam ediliyor.", "HATA")
+                        try:
+                            self.kurtarma_kontrolu()
+                        except Exception:
+                            pass
+                    finally:
+                        self.goz.set_gorev_modu(False)
+
                 # 9. RASTGELE İNSANSI DAVRANIŞLAR (yeni karaktere geçildiyse önce onun hazır işleri yapılır)
                 if mod_aktif("yorgunluk_aktif") and not yeni_karaktere_gecildi:
                     self.goz.set_gorev_modu(True)
@@ -840,6 +919,17 @@ class BotMotoru:
                             self.rastgele_sohbet_bak()
                         if random.random() < 0.03:
                             self.rastgele_mail_bak()
+                        # Oyunun çiftlik dışı ekranları ve insan hatası (tasks/gezinme.py)
+                        gez = Gezinme(self.goz, self.eller, self.log)
+                        if random.random() < 0.04:
+                            gez.komutan_bak()
+                        if random.random() < 0.03:
+                            gez.ogeler_bak()
+                        if random.random() < 0.04:
+                            gez.etkinlik_bak()
+                        if random.random() < 0.04:
+                            gez.yanlis_dugme()
+                        self._posta_odulu_gerekirse(gez)
                         self.kurtarma_kontrolu()
                     except Exception as e:
                         self.log(f"İnsansı davranış sırasında hata oluştu: {e} — devam ediliyor.", "HATA")
@@ -889,18 +979,18 @@ class BotMotoru:
 
         self.log("Kaynak arama işlemi sona erdi.", "BİLGİ")
 
-    def dikkati_dagil(self):
-        return  # Şimdilik inaktif
-        sure = random.randint(45, 150)
-        self.log(f"--- DİKKAT DAĞILDI: {sure} sn duraksama ---", "GİZLİ")
-        if random.random() < 0.4:
-            # Anti-Cheat: Sabit koordinat yerine rastgele
-            rx = random.randint(400, 1400)
-            ry = random.randint(200, 800)
-            rx2 = rx + random.randint(-80, 80)
-            ry2 = ry + random.randint(-60, 60)
-            self.eller.insansi_kaydir(rx, ry, rx2, ry2)
-        time.sleep(sure)
+    def dikkati_dagil(self, stop_event=None):
+        """Oyun açıkken başka bir şeyle ilgilenme: hiçbir yere dokunmadan bir süre beklenir.
+        (Şehirde kaydırma yapılmaz: şehir kamerası kayarsa bina koordinatları bozulur.)
+        Her uygun turda değil, yarı yarıya olur; süre çoğunlukla kısa, ara sıra uzun."""
+        if random.random() < 0.45:
+            return
+        sure = log_normal_suresi(25, 240)
+        self.log(f"--- DİKKAT DAĞILDI: {int(sure)} sn duraksama ---", "GİZLİ")
+        if stop_event:
+            stop_event.wait(sure)
+        else:
+            time.sleep(sure)
 
     # ============================================================
     # BOŞ ZAMAN DAVRANIŞLARI (oyuncu gibi amaçsız gezinme)
@@ -910,7 +1000,7 @@ class BotMotoru:
         if kapatma_butonu_bul(self.goz) or not self.goz.sehirde_miyim():
             sehre_don_garanti(self.eller, self.goz, self.log)
 
-    def _rastgele_kaydir(self, merkez_x=960, merkez_y=560, uzunluk=(180, 450), sure=(350, 800)):
+    def _rastgele_kaydir(self, merkez_x=960, merkez_y=560, uzunluk=(180, 450), sure=(350, 800), firlat=False):
         """Merkez etrafında rastgele bir noktadan rastgele yöne kaydırır (ekran kenarlarına taşmadan)."""
         import math
         x1 = int(min(1700, max(220, random.gauss(merkez_x, 130))))
@@ -919,7 +1009,7 @@ class BotMotoru:
         uz = random.randint(*uzunluk)
         x2 = int(min(1760, max(160, x1 + uz * math.cos(aci))))
         y2 = int(min(930, max(150, y1 + uz * math.sin(aci))))
-        self.eller.insansi_kaydir(x1, y1, x2, y2, duration_ms=random.randint(*sure))
+        self.eller.insansi_kaydir(x1, y1, x2, y2, duration_ms=random.randint(*sure), firlat=firlat)
 
     def rastgele_davranis(self):
         """Şehirde biraz etrafa bakar, haritaya çıkıp gezinir, şehre döner.
@@ -941,7 +1031,8 @@ class BotMotoru:
             self.eller.insansi_tikla(map_btn["x"], map_btn["y"], genislik=35, yukseklik=35, iskalama=True)
             rastgele_bekle(2.5, 3.5)
             for _ in range(random.randint(1, 4)):
-                self._rastgele_kaydir(uzunluk=(200, 600), sure=(300, 700))
+                # Haritada gezinirken çoğu zaman fırlatılır (şehir kamerası etkilenmez: dönüşte sıfırlanır)
+                self._rastgele_kaydir(uzunluk=(200, 600), sure=(300, 700), firlat=random.random() < 0.6)
                 rastgele_bekle(1.0, 3.0)
             if random.random() < 0.4:
                 self._yakinlastir_bak(sehirde=False)
@@ -1045,6 +1136,53 @@ class BotMotoru:
                 rastgele_bekle(1.5, 2.5)
         finally:
             self._sehre_don_gerekirse()
+
+    def _posta_odulu_gerekirse(self, gez):
+        """Posta ödüllerini karakter başına arada bir toplar: son toplamadan beri karakterin kendi
+        (4-14 saat arası, her seferinde yeniden çekilen) süresi geçtiyse, o turda %35 olasılıkla."""
+        ad = self.get_aktif_karakter_adi()
+        durum = self.karakter_ayarlarini_yukle(ad)
+        sonraki = durum.get("posta_odul_sonraki")
+        if sonraki is None:  # ilk kez: rastgele bir zamanda
+            self._karakter_ayari_yaz("posta_odul_sonraki", time.time() + random.uniform(0.3, 6) * 3600)
+            return
+        if time.time() < sonraki or random.random() >= 0.35:
+            return
+        gez.posta_odulleri_al()
+        self._one_al("komutan_gelistir_sonraki", 0.5, 5)  # postadan Bilgi Kitabı/heykel gelmiş olabilir
+        self._karakter_ayari_yaz("posta_odul_sonraki", time.time() + random.uniform(4, 14) * 3600)
+
+    def _zamani_geldi(self, anahtar, ilk_saat, olasilik):
+        """Karakter başına zamanlanmış iş: ilk kez görülürse rastgele bir zamana kurulur (False);
+        zamanı geçtiyse o turda 'olasilik' ile True (insan her fırsatta hemen bakmaz)."""
+        sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get(anahtar)
+        if sonraki is None:
+            self._karakter_ayari_yaz(anahtar, time.time() + random.uniform(*ilk_saat) * 3600)
+            return False
+        return time.time() >= sonraki and random.random() < olasilik
+
+    def _one_al(self, anahtar, saat_a, saat_b):
+        """Zamanlanmış bir işi öne çeker (yeni kaynak geldi: komutan geliştirmeye daha erken bakılır)."""
+        durum = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi())
+        yeni = time.time() + random.uniform(saat_a, saat_b) * 3600
+        if durum.get(anahtar) is None or durum[anahtar] > yeni:
+            self._karakter_ayari_yaz(anahtar, yeni)
+
+    def _gelisim_isleri(self):
+        """VIP günlük sandığı (günde bir), Han'ın ücretsiz sandıkları (günde birkaç kez) ve toplama
+        komutanlarını geliştirme (günde ~bir; sandıktan Bilgi Kitabı/heykel gelince öne çekilir)."""
+        gel = Gelisim(self.goz, self.eller, self.log)
+        if self._zamani_geldi("vip_sandik_sonraki", (0.2, 5), 0.4):
+            if gel.vip_sandigi_al():
+                self._one_al("komutan_gelistir_sonraki", 0.3, 3)
+            self._karakter_ayari_yaz("vip_sandik_sonraki", time.time() + random.uniform(16, 30) * 3600)
+        if self._zamani_geldi("han_sandik_sonraki", (0.2, 4), 0.4):
+            if gel.han_sandiklari_al():
+                self._one_al("komutan_gelistir_sonraki", 0.3, 4)
+            self._karakter_ayari_yaz("han_sandik_sonraki", time.time() + random.uniform(1.5, 7) * 3600)
+        if self._zamani_geldi("komutan_gelistir_sonraki", (0.5, 8), 0.35):
+            gel.toplama_komutanlarini_gelistir()
+            self._karakter_ayari_yaz("komutan_gelistir_sonraki", time.time() + random.uniform(14, 40) * 3600)
 
     def rastgele_ittifak_yardimi(self):
         """Şehirde ittifak yardım eli görünüyorsa basar (gerçek oyuncular hep basar)."""

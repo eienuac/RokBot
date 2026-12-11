@@ -665,13 +665,13 @@ class BinaGorevi:
         self.log("Kamera sıfırlanıyor...", "GİZLİ")
         if not self.goz.sehirde_miyim():
             # Haritadaysak sadece şehre dönmek kamerayı sıfırlar
-            self.eller.insansi_tikla(80, 980, genislik=35, yukseklik=35)
+            self._harita_sehir_dugmesine_bas()
             rastgele_bekle(2.0, 2.5, bilgi_ver=False)
         else:
             # Şehirdeysek haritaya çık, sonra tekrar şehre dön
-            self.eller.insansi_tikla(80, 980, genislik=35, yukseklik=35)
+            self._harita_sehir_dugmesine_bas()
             rastgele_bekle(2.0, 2.5, bilgi_ver=False)
-            self.eller.insansi_tikla(80, 980, genislik=35, yukseklik=35)
+            self._harita_sehir_dugmesine_bas()
             rastgele_bekle(2.0, 2.5, bilgi_ver=False)
             
         # Son bir kontrol, başarısızsa garanti dönüş yap
@@ -689,6 +689,17 @@ class BinaGorevi:
             self.eller.insansi_tikla(merkez_x=kapat["x"], merkez_y=kapat["y"])
         rastgele_bekle(0.5, 1.0)
 
+    def _harita_sehir_dugmesine_bas(self):
+        """Sol alttaki harita/şehir düğmesine basar: yeri ekrandan bulunur (sabit nokta yalnızca bulunamazsa)."""
+        # Önbellekteki görüntü yeter: iki düğme de aynı yerde durur (fazladan ekran görüntüsü alınmaz)
+        dugme = (self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.75)
+                 or self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.75))
+        if dugme:
+            self.eller.insansi_tikla(dugme["x"], dugme["y"], genislik=dugme.get("w", 35), yukseklik=dugme.get("h", 35),
+                                     iskalama=True)
+        else:
+            self.eller.insansi_tikla(80, 980, genislik=35, yukseklik=35)
+
     def kamera_sabitle(self):
         """Kamerayı resetlemek için harita/şehir butonuna duruma göre tıklar."""
         self.log("Kamera sabitleniyor...", "GİZLİ")
@@ -701,10 +712,10 @@ class BinaGorevi:
             
         # Garanti dönüş sonrası veya zaten şehirdeysek, kamerayı merkeze oturtmak için haritaya çık-gir yap
         if self.goz.sehirde_miyim():
-            self.eller.insansi_tikla(80, 980, genislik=35, yukseklik=35) # Haritaya çık
+            self._harita_sehir_dugmesine_bas() # Haritaya çık
             rastgele_bekle(3.5, 4.5, bilgi_ver=False)
             
-            self.eller.insansi_tikla(80, 980, genislik=35, yukseklik=35) # Şehre dön
+            self._harita_sehir_dugmesine_bas() # Şehre dön
             rastgele_bekle(3.5, 4.5, bilgi_ver=False)
         else:
             self.log("Kamera sabitleme BAŞARISIZ: Garanti dönüşe rağmen şehir bulunamadı!", "HATA")

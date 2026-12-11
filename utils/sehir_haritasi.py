@@ -131,8 +131,14 @@ class SehirHaritasi:
         return None
 
     def _kaydir(self, bas, son):
+        """Parmakla kaydırma: dokunma cihazına doğrudan yazılır (öteki bütün dokunuşlar gibi).
+        Android'in 'input swipe' komutu kullanılmaz: olayı enjekte edilmiş (sahte cihaz) olarak işaretler.
+        Sonda durulup bırakıldığı için fırlatma olmaz; gerçek kayma görüntüyle ölçülür."""
+        from utils import dokunma
         j = lambda v: v + random.randint(-12, 12)
-        self.eller.adb_kabuk(f"input swipe {j(bas[0])} {j(bas[1])} {j(son[0])} {j(son[1])} {random.randint(1400, 1600)}")
+        dokunma.etkinlik()
+        self.eller.input_manager.human_swipe(j(bas[0]), j(bas[1]), j(son[0]), j(son[1]),
+                                             duration_ms=random.randint(700, 1150))
         rastgele_bekle(1.3, 1.7)
 
     def kaydir_ve_olc(self, img, hx, hy):
@@ -140,7 +146,8 @@ class SehirHaritasi:
         kaymasını bir önceki görüntüyle karşılaştırarak ölçer. Dönüş: (görüntü, (toplam_dx, toplam_dy)) ya da
         ölçülemezse (None, None). İçerik parmakla aynı yöne, parmak yolunun ~1.03 katı kadar kayar."""
         tx, ty = 0, 0
-        for _ in range(6):
+        kaymayan = 0
+        for _ in range(8):
             kx, ky = hx - tx, hy - ty
             if abs(kx) < 25 and abs(ky) < 25:
                 break
@@ -150,34 +157,63 @@ class SehirHaritasi:
             # Parmak ekranın ortasında, arayüze değmeyecek şekilde başlar
             bx = 960 - px // 2
             by = 590 - py // 2
+            if kaymayan:  # önceki hareket kaydırmadı: parmak başka bir yerden başlasın
+                bx += random.randint(-90, 90)
+                by += random.randint(-60, 60)
             self._kaydir((bx, by), (bx + px, by + py))
             yeni = self._ekran()
             (dx, dy), guven = self.kayma_olc(img, yeni, (ax, ay))
             if guven < 0.5:
                 self.log(f"Kaydırma ölçülemedi (güven {guven:.2f}).", "UYARI")
                 return None, None
+            if abs(dx) + abs(dy) < 15:
+                # Ekran yerinde durdu: hareket oyuna işlemedi (ya da şehrin kenarına gelindi)
+                kaymayan += 1
+                if kaymayan >= 3:
+                    self.log("Şehir kaydırılamıyor (3 deneme): kenara gelinmiş olabilir.", "UYARI")
+                    return None, None
+                rastgele_bekle(0.4, 1.0)
+                continue
+            kaymayan = 0
             tx, ty = tx + dx, ty + dy
             img = yeni
         return img, (int(tx), int(ty))
 
     @staticmethod
     def kayma_olc(kanonik, img, tahmin):
-        """Kanonik görüntüdeki içeriğin yeni görünümde ne kadar kaydığını ölçer. Dönüş: ((dx, dy), güven)."""
+        """Kanonik görüntüdeki içeriğin yeni görünümde ne kadar kaydığını ölçer. Dönüş: ((dx, dy), güven).
+        İki görüntüde de aynı yerde duran parçalar (ittifak daveti, bildirim balonu gibi şehirle kaymayan
+        arayüz) ölçüme alınmaz: yoksa kıpırdamayan pencere '0 kayma' diye yüksek güvenle eşleşir.
+        Ekranın tamamı yerinde duruyorsa içerik gerçekten kaymamıştır: ((0, 0), 1.0)."""
         tx, ty = tahmin
-        # Kanonik görüntüden, kaydırmadan sonra ekranın ortasına gelmesi beklenen parça
+        gri_k = cv2.cvtColor(kanonik, cv2.COLOR_BGR2GRAY)
+        gri = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+        # Yerinde duran pikseller (iki görüntüde aynı yerde aynı)
+        sabit = np.abs(gri_k.astype(np.int16) - gri.astype(np.int16)) < 6
+        # Önce kaydırmadan sonra ekranın ortasına gelmesi beklenen parça, sonra ekranın başka yerleri
         cx, cy = int(KANONIK_MERKEZ[0] - tx), int(KANONIK_MERKEZ[1] - ty)
+        merkezler = [(cx, cy)] + [(x, y) for y in (380, 560, 760) for x in (520, 960, 1400)]
         en_iyi = ((0, 0), -1.0)
-        for w, h in ((360, 260), (260, 200)):
-            # Parça, arayüz şeritlerinin dışında kalacak şekilde ekranın içine sabitlenir
-            x1 = min(max(220, cx - w // 2), 1700 - w)
-            y1 = min(max(220, cy - h // 2), 940 - h)
-            x2, y2 = x1 + w, y1 + h
-            parca = cv2.cvtColor(kanonik[y1:y2, x1:x2], cv2.COLOR_BGR2GRAY)
-            gri = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
-            r = cv2.matchTemplate(gri, parca, cv2.TM_CCOEFF_NORMED)
-            _, v, _, (lx, ly) = cv2.minMaxLoc(r)
-            if v > en_iyi[1]:
-                en_iyi = ((lx - x1, ly - y1), v)
+        sabit_sayisi, denenen = 0, 0
+        for mx, my in merkezler:
+            for w, h in ((360, 260), (260, 200)):
+                # Parça, arayüz şeritlerinin dışında kalacak şekilde ekranın içine sabitlenir
+                x1 = min(max(220, mx - w // 2), 1700 - w)
+                y1 = min(max(220, my - h // 2), 940 - h)
+                x2, y2 = x1 + w, y1 + h
+                parca = gri_k[y1:y2, x1:x2]
+                denenen += 1
+                if sabit[y1:y2, x1:x2].mean() > 0.3:
+                    sabit_sayisi += 1  # parçanın çoğu yerinden kıpırdamamış: sabit arayüz ya da kayma yok
+                    continue
+                r = cv2.matchTemplate(gri, parca, cv2.TM_CCOEFF_NORMED)
+                _, v, _, (lx, ly) = cv2.minMaxLoc(r)
+                if v > en_iyi[1]:
+                    en_iyi = ((lx - x1, ly - y1), v)
+            if en_iyi[1] >= 0.8:
+                break
+        if en_iyi[1] < 0 and sabit_sayisi == denenen:
+            return (0, 0), 1.0
         return en_iyi
 
     def _sehirde(self):
