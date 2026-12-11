@@ -18,7 +18,7 @@ from utils.humanizer import rastgele_bekle
 from utils.sehir_haritasi import SehirHaritasi, _arayuzde
 
 SABLON_KLASORU = "sehir_kaynak"
-TURLER = ("gida", "odun", "tas", "altin")   # altin.png henüz yok: görülünce eklenecek
+TURLER = ("gida", "odun", "tas", "altin")
 ESIK = 0.85
 ARALIK_SAAT = (3.0, 8.0)        # iki toplama arası: günde ~3-8 kez
 ILK_GECIKME_SAAT = (0.2, 3.0)   # karakter ilk kez görüldüğünde
