@@ -151,6 +151,7 @@ class BinaGorevi:
         self.bina_adi_haritasi = {
             "belediye": "Belediye_Binasi",
             "sur": "Duvar",
+            "duvar": "Duvar",
             "han": "Taverna",
             "taş ocağı": "Tas_Ocagi",
             "tas ocagi": "Tas_Ocagi",
@@ -166,6 +167,7 @@ class BinaGorevi:
             "ahır": "Ahir",
             "kuşatma": "Kusatma_Atolyesi",
             "çiftlik": "Ciftlik",
+            "tarla": "Ciftlik",
             "kereste": "Kereste_Fabrikasi",
             "altın": "Altin_Madeni"
         }
@@ -229,6 +231,8 @@ class BinaGorevi:
         """'2g8sa', '21dk3sn', '1 g 02:03:04' gibi süre yazısını saniyeye çevirir (okunamazsa None)."""
         t = metin.lower().replace(" ", "")
         t = re.sub(r'[oO]', '0', t)
+        # OCR birimden önceki 1'i harf okuyabiliyor ("idk15sn" = 1dk15sn)
+        t = re.sub(r'(?<!\d)[il|!](?=(sa|sn|dk|g)(?![a-zçğıöşü]))', '1', t)
         toplam = 0
         m = re.search(r'(\d{1,2}):(\d{2}):(\d{2})', t)
         if m:
@@ -477,9 +481,10 @@ class BinaGorevi:
                 mevcut = self.seviye_al(bina_adi)
                 self.log(f"🔨 {bina_adi} deneniyor (Mevcut: {mevcut} → Hedef: {hedef_seviye})", "EYLEM")
                 
-                self.kamera_sabitle()
-                self.eller.insansi_tikla(merkez_x=koord[0], merkez_y=koord[1])
-                rastgele_bekle(1.5, 2.0)
+                nokta = self._binaya_dokun(koord)
+                if not nokta:
+                    self.log(f"⚠️ {bina_adi}: binaya kaydırılamadı, atlanıyor.", "UYARI")
+                    continue
 
                 # Kaynak veya asker toplama binalarında ilk tıklama sadece toplamayı yapabilir.
                 # Bu yüzden kamerayı sıfırlayıp (haritaya çık-gir yapıp) tekrar tıklıyoruz.
@@ -487,12 +492,10 @@ class BinaGorevi:
                                        "Kisla", "Okculuk_Alani", "Ahir", "Kusatma_Atolyesi", "Taverna", "Hastane"]
                 if bina_adi in toplanabilir_binalar:
                     self.log(f"🧹 {bina_adi} toplama ihtimaline karşı kamera sıfırlanıp tekrar tıklanıyor...", "EYLEM")
-                    self.kamera_sabitle()
-                    self.eller.insansi_tikla(merkez_x=koord[0], merkez_y=koord[1])
-                    rastgele_bekle(1.5, 2.0)
+                    nokta = self._binaya_dokun(koord) or nokta
 
                 # Doğru binaya mı tıklandı? (Şehir düzeni karakterden karaktere farklı; koordinat başka binaya denk gelebilir)
-                okunan_bina, okunan_seviye, ham_isim = self._seritten_seviye_oku(koord[0], koord[1])
+                okunan_bina, okunan_seviye, ham_isim = self._seritten_seviye_oku(nokta[0], nokta[1])
                 if okunan_bina != bina_adi:
                     # Nokta etkinlik ikonu / kaynak balonu altında kalmış olabilir: çevresini dene
                     okunan_bina, okunan_seviye, ham_isim = self._cevresini_dene(bina_adi, koord, okunan_bina, okunan_seviye, ham_isim)
@@ -566,11 +569,8 @@ class BinaGorevi:
                     
                     # Kamerayı sıfırla (haritaya çık → şehre dön) ki koordinatlar doğru olsun
                     self.log(f"🎥 Kamera sıfırlanıyor (yardım tıklaması için)...", "EYLEM")
-                    self.kamera_sabitle()
-                    
                     self.log(f"🤝 Yardım istemek için {bina_adi} üzerine tekrar tıklanıyor...", "EYLEM")
-                    self.eller.insansi_tikla(merkez_x=koord[0], merkez_y=koord[1])
-                    rastgele_bekle(1.5, 2.0)
+                    self._binaya_dokun(koord)
                     
                     yardim = self.goz.ekranda_resim_bul("yardim_butonu.png", threshold=0.7)
                     if yardim:
@@ -601,15 +601,39 @@ class BinaGorevi:
             # Önceki tıklama pencere açtıysa kapat, seçimi bırakmak için kamerayı sıfırla
             if not self.goz.sehirde_miyim():
                 sehre_don_garanti(self.eller, self.goz, self.log)
-            self.kamera_sabitle()
-            x, y = koord[0] + dx, koord[1] + dy
-            self.log(f"{bina_adi}: kayıtlı nokta tutmadı ('{ham_isim or 'şerit yok'}'), ({x},{y}) deneniyor...", "EYLEM")
-            self.eller.insansi_tikla(merkez_x=x, merkez_y=y, genislik=8, yukseklik=8)
-            rastgele_bekle(1.5, 2.0)
-            okunan_bina, okunan_seviye, ham_isim = self._seritten_seviye_oku(x, y)
+            self.log(f"{bina_adi}: kayıtlı nokta tutmadı ('{ham_isim or 'şerit yok'}'), "
+                     f"({koord[0] + dx},{koord[1] + dy}) deneniyor...", "EYLEM")
+            nokta = self._binaya_dokun((koord[0] + dx, koord[1] + dy), genislik=8)
+            if not nokta:
+                continue
+            okunan_bina, okunan_seviye, ham_isim = self._seritten_seviye_oku(nokta[0], nokta[1])
             if okunan_bina == bina_adi:
                 break
         return okunan_bina, okunan_seviye, ham_isim
+
+    def _binaya_dokun(self, koord, genislik=None):
+        """Kamerayı sabitleyip binaya dokunur. Koordinat şehir haritasındaki gibi kanonik görünüme göredir;
+        nokta ekranın güvenli bölgesinde değilse (kenarda ya da ekran dışında) kamera binayı ortaya getirecek
+        kadar kaydırılır ve kayma ölçülür. Dönüş: dokunulan ekran noktası ya da kaydırılamadıysa None."""
+        from utils.sehir_haritasi import SehirHaritasi, GUVENLI
+        self.kamera_sabitle()
+        x, y = int(koord[0]), int(koord[1])
+        gx1, gy1, gx2, gy2 = GUVENLI
+        if not (gx1 <= x <= gx2 and gy1 <= y <= gy2):
+            # En az kaydırma: binayı ortaya değil, güvenli bölgenin 90 px içine getirecek kadar (oyun kamerayı
+            # yatayda ~+370/-320 px'ten öteye bırakmıyor; aşılırsa dokununca geri çekip dokunuşu kaçırıyor)
+            hx = (gx1 + 90 - x) if x < gx1 + 90 else ((gx2 - 90 - x) if x > gx2 - 90 else 0)
+            hy = (gy1 + 90 - y) if y < gy1 + 90 else ((gy2 - 90 - y) if y > gy2 - 90 else 0)
+            harita = SehirHaritasi(self.port, self.goz, self.eller, self.stop_event, log=self.log)
+            img, kayma = harita.kaydir_ve_olc(self.goz.ekran_goruntusu_al(force=True), hx, hy)
+            if img is None:
+                return None
+            x, y = x + kayma[0], y + kayma[1]
+            self.log(f"Bina ekranın dışında/kenarında; kamera ({kayma[0]}, {kayma[1]}) kaydırıldı.", "GİZLİ")
+        ek = {"genislik": genislik, "yukseklik": genislik} if genislik else {}
+        self.eller.insansi_tikla(merkez_x=x, merkez_y=y, **ek)
+        rastgele_bekle(1.5, 2.0)
+        return (x, y)
 
     def menuyu_kapat(self):
         """Açık pencereyi kapatır: çarpı, kapat ve kapatma/ klasöründeki tüm X şablonları denenir
@@ -703,12 +727,9 @@ class BinaGorevi:
             
             self.log(f"🔍 Tarama: {bina_adi} ({i}/{toplam_binalar})...", "EYLEM")
             
-            # 1. Kamerayı sabitle (Her bina öncesi merkeze alalım ki koordinat şaşmasın)
-            self.kamera_sabitle()
-            
-            # 2. Binaya tıkla
-            self.eller.insansi_tikla(merkez_x=koord[0], merkez_y=koord[1])
-            rastgele_bekle(1.5, 2.0)
+            # 1-2. Kamerayı sabitleyip binaya dokun (ekran dışındaysa kaydırarak)
+            if not self._binaya_dokun(koord):
+                continue
             
             # 3. Yükseltme okunu bul ve tıkla (Seviye ekranına girmek için)
             # Threshold düşürüldü (0.7 -> 0.65) ve eğitim olan binalarda okunmaması normaldir
@@ -818,6 +839,14 @@ class BinaGorevi:
             ekran = self.goz.ekran_goruntusu_al(force=True)
             if ekran is None:
                 return None, None, ""
+            # Önce şehir haritasının etiket okuyucusu: seviyeyi daha doğru okuyor (bu dosyadaki rakam
+            # okuyucu Keresteci 5'i 9, Tarla 3'ü 4, Okçuluk 5'i 7 okuyordu)
+            from utils.sehir_haritasi import SehirHaritasi
+            e = SehirHaritasi(self.port, self.goz, self.eller).etiket_oku(ekran)
+            if e and abs(e["x"] - x) < 500:
+                anahtar = self._seritteki_bina_anahtari(e["ad"])
+                if anahtar and e["seviye"] and 1 <= e["seviye"] <= 25:
+                    return anahtar, e["seviye"], e["ad"]
             serit = self._isim_seridi_bul(ekran, x, y)
             if not serit:
                 if deneme == 0:
@@ -894,8 +923,20 @@ class BinaGorevi:
             if self.stop_kontrol(): break
             x, y = int(koord[0]), int(koord[1])
             self.log(f"🔍 {bina_adi} ({i}/{len(binalar)}) okunuyor...", "EYLEM")
-            self.eller.insansi_tikla(merkez_x=x, merkez_y=y, genislik=10, yukseklik=10)
-            rastgele_bekle(1.5, 2.0, bilgi_ver=False)
+            from utils.sehir_haritasi import GUVENLI
+            if GUVENLI[0] <= x <= GUVENLI[2] and GUVENLI[1] <= y <= GUVENLI[3]:
+                self.eller.insansi_tikla(merkez_x=x, merkez_y=y, genislik=10, yukseklik=10)
+                rastgele_bekle(1.5, 2.0, bilgi_ver=False)
+                kaydirildi = False
+            else:
+                # Ekranın kenarında/dışında: kaydırıp dokun, sonra kamerayı yine sabitle
+                nokta = self._binaya_dokun(koord, genislik=10)
+                if not nokta:
+                    hatali.append((bina_adi, "binaya kaydırılamadı"))
+                    self.kamera_sabitle()
+                    continue
+                x, y = nokta
+                kaydirildi = True
 
             anahtar, seviye, ham_isim = self._seritten_seviye_oku(x, y)
             if anahtar and seviye:
@@ -906,6 +947,8 @@ class BinaGorevi:
                     hatali.append((bina_adi, f"{ham_isim} binasına denk geliyor"))
                 else:
                     self.log(f"  👉 {bina_adi} -> Seviye {seviye}", "BAŞARILI")
+                if kaydirildi:
+                    self.kamera_sabitle()
                 continue
 
             if ham_isim:
