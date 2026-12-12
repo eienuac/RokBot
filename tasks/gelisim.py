@@ -11,6 +11,8 @@ Güvenlik kuralları (elmas / gerçek para / anahtar harcatmamak için):
     Toplama komutanlarında ayrıca: seviye 27'ye kadar, seviye sınırındayken yıldız yükseltme (OTO. EKLE ile
     Yıldız Işığı / komutan heykelleri) ve evrensel heykel takası (yalnız beceri yükseltmesini tamamlıyorsa).
     Tek tek "KULLAN", heykel çubuğundaki yeşil "+" (satın alma) ve yıldız ekranındaki "EDİN" asla.
+  - Birlik teknolojisi: yalnızca "Subayın Önerisi" teknolojisinde MAVİ "BAĞIŞ YAP" (kaynakla). Turuncu
+    (elmaslı) "BAĞIŞ YAP"a asla basılmaz: düğme sağ sütunda olmalı ve pikseli mavi olmalı.
   - Her ekran şablonla doğrulanır; doğrulanamazsa başka yere dokunmadan çıkılır.
 Şablonlar: vision/templates/gelisim/
 """
@@ -31,6 +33,11 @@ GZ = "gezinme/"
 # Komutan listesi (sol sütun) portreleri
 KOMUTAN_KUTULARI = [(110, 300), (293, 300), (110, 510), (293, 510), (110, 715), (293, 715)]
 TOPLAMA_HEDEF_SEVIYE = 27
+# Yetenek ağacı (açılıştaki konum): Toplama dalının giriş düğümünden "Toplama Ustalığı" düğümlerine
+# (Altın, Yiyecek, Taş, Odun) giden yol. Her düğüm dolana / puan bitene kadar YÜKSELT'e basılır.
+TOPLAMA_YETENEK_YOLU = [(692, 725), (450, 597), (280, 480), (677, 993), (508, 960), (380, 740),
+                        (95, 610), (95, 785)]
+YETENEK_BOS_NOKTA = (1330, 430)
 
 
 def _mavi_mi(img, x, y):
@@ -376,6 +383,49 @@ class Gelisim:
                 rastgele_bekle(0.8, 1.4)
         return bool(onay)
 
+    def _yetenek_puani(self):
+        from utils.kaynak_paketi import _tesseract, _ocr_hazirla
+        gri = cv2.cvtColor(self._ekran()[30:75, 1520:1790], cv2.COLOR_BGR2GRAY)
+        m = re.search(r"(\d+)\s*$", _tesseract(_ocr_hazirla(gri), "--psm 7") or "")
+        return int(m.group(1)) if m else None
+
+    def _toplama_yetenekleri_ac(self):
+        """Ayrıntı ekranından YETENEKLER'e girer; yetenek puanlarını Toplama dalındaki toplama hızı
+        düğümlerine harcar. Dönüş: harcanan puan."""
+        dugme = self._bul(G + "yetenekler_butonu.png", 0.85)
+        if not dugme:
+            return 0
+        self._bas(dugme["x"], dugme["y"], 140, 40)
+        rastgele_bekle(1.8, 2.8)
+        if not self._bul(G + "yetenek_puani.png", 0.75):
+            self._sehre_don()
+            return 0
+        bas_puan = puan = self._yetenek_puani()
+        for (x, y) in TOPLAMA_YETENEK_YOLU:
+            if not puan:
+                break
+            self._bas(x, y, 16, 16)
+            rastgele_bekle(0.9, 1.4)
+            for _ in range(3):
+                yuk = self._bul(G + "yetenek_yukselt.png", 0.8)
+                if not yuk:
+                    break
+                self._bas(yuk["x"], yuk["y"], 120, 30)
+                rastgele_bekle(1.0, 1.6)
+                yeni = self._yetenek_puani()
+                if yeni is None or yeni >= puan:
+                    break  # kilitli ya da dolu düğüm
+                puan = yeni
+            self._bas(*YETENEK_BOS_NOKTA, 30, 30)
+            rastgele_bekle(0.7, 1.2)
+        harcanan = (bas_puan or 0) - (puan or 0)
+        if harcanan > 0:
+            self.log(f"🌾 Toplama yeteneklerine {harcanan} puan verildi.", "BİLGİ")
+        geri = self._bul("geri_butonu.png", 0.8) or self._bul("sefer/geri.png", 0.8)
+        self._bas(geri["x"], geri["y"], 40, 40) if geri else self._bas(60, 58, 40, 40)
+        rastgele_bekle(1.2, 2.0)
+        return max(harcanan, 0)
+
     def komutan_cagir(self):
         """Komutan ekranında heykeli tamamlanmış ('Çağır' etiketli) komutanları çağırır. Dönüş: sayı."""
         cagrilan = 0
@@ -490,6 +540,8 @@ class Gelisim:
                 seviye += n
                 if (toplamaci or random.random() < 0.9) and self._beceri_yukselt(evrensel=toplamaci):
                     beceri += 1
+                if toplamaci:
+                    self._toplama_yetenekleri_ac()
                 if not self._bul(GZ + "komutan_baslik.png", 0.75):
                     self._sehre_don()
                     return seviye, beceri
@@ -501,3 +553,53 @@ class Gelisim:
         self._sehre_don()
         gez._menuyu_kapat()
         return seviye, beceri
+
+    # ── Birlik teknolojisine bağış ───────────────────────────────────────
+    def birlik_bagisi_yap(self, en_cok=20):
+        """Birlik → Teknoloji → 'Subayın Önerisi' olan teknoloji → mavi BAĞIŞ YAP (kaynakla), hak bitene ya
+        da en_cok kez. Birlikte değilse ya da öneri yoksa hiçbir şeye basmadan döner. Dönüş: bağış sayısı."""
+        from tasks.gezinme import Gezinme
+        gez = Gezinme(self.goz, self.eller, self.log)
+        if not gez._menu_dugmesi("menu_birlik.png"):
+            self._sehre_don()
+            return 0
+        rastgele_bekle(1.5, 2.5)
+        if not self._bul(G + "birlik_baslik.png", 0.8):
+            self.log("🤝 Birlik ekranı açılmadı (birlikte değil olabilir).", "GİZLİ")
+            self._sehre_don()
+            gez._menuyu_kapat()
+            return 0
+        tek = self._bul(G + "birlik_teknoloji.png", 0.8)
+        if not tek:
+            self._sehre_don()
+            return 0
+        self._bas(tek["x"], tek["y"] - 90, 80, 70)
+        rastgele_bekle(1.8, 2.8)
+        oneri = self._bul(G + "subay_onerisi.png", 0.8)
+        if not oneri:
+            self.log("🤝 Birlik teknolojisinde subay önerisi yok, bağış yapılmadı.", "GİZLİ")
+            self._sehre_don()
+            gez._menuyu_kapat()
+            return 0
+        self._bak(1, 4)
+        self._bas(oneri["x"] + 20, oneri["y"] + 85, 120, 40)
+        rastgele_bekle(1.5, 2.5)
+        yapilan = 0
+        for _ in range(en_cok):
+            if not self._bul(G + "bagis_almak_icin.png", 0.75):
+                break  # teknoloji doldu ya da pencere değişti
+            dugme = self._bul(G + "bagis_yap_mavi.png", 0.85)
+            if not dugme or dugme["x"] < 1300 or not _mavi_mi(self._ekran(), dugme["x"], dugme["y"] - 30):
+                break  # hak bitti (düğme mavi değil) — turuncu elmaslı düğmeye asla basılmaz
+            self._bas(dugme["x"], dugme["y"] + 15, 150, 40)
+            time.sleep(random.uniform(0.6, 1.3))
+            if random.random() < 0.08:
+                self._bak(1.5, 4)
+            yapilan += 1
+            if self._ag_kesildiyse():
+                break
+        if yapilan:
+            self.log(f"🤝 Birlik teknolojisine {yapilan} bağış yapıldı.", "BİLGİ")
+        self._sehre_don()
+        gez._menuyu_kapat()
+        return yapilan

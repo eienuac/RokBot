@@ -1197,7 +1197,8 @@ class BotMotoru:
 
     def _gelisim_isleri(self):
         """VIP günlük sandığı (günde bir), Han'ın ücretsiz sandıkları (günde birkaç kez), toplama
-        komutanlarını geliştirme (günde ~bir; sandıktan Bilgi Kitabı/heykel gelince öne çekilir) ve Sefer bölümleri."""
+        komutanlarını geliştirme (günde ~bir; sandıktan Bilgi Kitabı/heykel gelince öne çekilir), birlik teknolojisi
+        bağışı (günde 2-3 kez) ve Sefer bölümleri."""
         gel = Gelisim(self.goz, self.eller, self.log)
         if self._zamani_geldi("vip_sandik_sonraki", (0.2, 5), 0.4):
             if gel.vip_sandigi_al():
@@ -1212,6 +1213,11 @@ class BotMotoru:
             gel.toplama_komutanlarini_gelistir(hepsi=not self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("toplama_komutani_var"))
             if gel.toplama_komutani_goruldu:
                 self._karakter_ayari_yaz("toplama_komutani_var", True)
+            self._karakter_ayari_yaz("komutan_gelistir_sonraki", time.time() + random.uniform(14, 40) * 3600)
+        # Birlik teknolojisi: subayın önerdiği teknolojiye kaynakla bağış (günde 2-3 kez, uzun aralıklarla)
+        if self._zamani_geldi("birlik_bagis_sonraki", (0.3, 5), 0.4):
+            gel.birlik_bagisi_yap(20)
+            self._karakter_ayari_yaz("birlik_bagis_sonraki", time.time() + random.uniform(6, 11) * 3600)
         # Sefer (PvE bölümleri): günde 1-3 kez birkaç bölüm; riskli bölüme gelinince ya da kaybedilince ertesi güne
         if self._zamani_geldi("sefer_sonraki", (0.3, 6), 0.4):
             from tasks.sefer import Sefer
@@ -1220,7 +1226,6 @@ class BotMotoru:
             self._karakter_ayari_yaz("sefer_sonraki", time.time() + saat * 3600)
             if kazanilan:
                 self._one_al("komutan_gelistir_sonraki", 0.5, 4)  # bölüm ödüllerinden Bilgi Kitabı gelir
-            self._karakter_ayari_yaz("komutan_gelistir_sonraki", time.time() + random.uniform(14, 40) * 3600)
 
     def rastgele_ittifak_yardimi(self):
         """Şehirde ittifak yardım eli görünüyorsa basar (gerçek oyuncular hep basar)."""
