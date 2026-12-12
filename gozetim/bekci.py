@@ -177,8 +177,8 @@ def uyku_mesaji_mi(mesaj):
     return "derin uykuya" in mesaj or bool(re.search(r"[Mm]ola(?:sı)? başlıyor", mesaj))
 
 
-# Mola/uyku sırasında yazılan ama molayı bitirmeyen satırlar (gece yarısı günün profili yeniden belirlenir)
-MOLAYI_BOZMAZ = re.compile(r"Mola zamanı|ara veriliyor|Günün Bot Profili Belirlendi")
+# Mola/uyku sırasında yazılan ama molayı bitirmeyen satırlar (gece yarısı profil satırı, bekçi nöbetinin kendi satırları)
+MOLAYI_BOZMAZ = re.compile(r"Mola zamanı|ara veriliyor|Günün Bot Profili Belirlendi|Bekçi bir sorun bildirdi|Bekçi başlatılamadı")
 
 
 def beklenen_sessizlik(mesaj):

@@ -500,6 +500,7 @@ class BotMotoru:
         return {}
 
     def calistir(self, stop_event=None):
+        self.stop_event = stop_event  # uzun görevler (Sefer) durdurma isteğini görsün
         if not self.ayarlar:
             return
 
@@ -1195,8 +1196,8 @@ class BotMotoru:
             self._karakter_ayari_yaz(anahtar, yeni)
 
     def _gelisim_isleri(self):
-        """VIP günlük sandığı (günde bir), Han'ın ücretsiz sandıkları (günde birkaç kez) ve toplama
-        komutanlarını geliştirme (günde ~bir; sandıktan Bilgi Kitabı/heykel gelince öne çekilir)."""
+        """VIP günlük sandığı (günde bir), Han'ın ücretsiz sandıkları (günde birkaç kez), toplama
+        komutanlarını geliştirme (günde ~bir; sandıktan Bilgi Kitabı/heykel gelince öne çekilir) ve Sefer bölümleri."""
         gel = Gelisim(self.goz, self.eller, self.log)
         if self._zamani_geldi("vip_sandik_sonraki", (0.2, 5), 0.4):
             if gel.vip_sandigi_al():
@@ -1207,7 +1208,18 @@ class BotMotoru:
                 self._one_al("komutan_gelistir_sonraki", 0.3, 4)
             self._karakter_ayari_yaz("han_sandik_sonraki", time.time() + random.uniform(1.5, 7) * 3600)
         if self._zamani_geldi("komutan_gelistir_sonraki", (0.5, 8), 0.35):
-            gel.toplama_komutanlarini_gelistir()
+            # Hesapta toplama komutanı (sahip olunan, "Toplama" etiketli) görülene kadar bütün komutanlar geliştirilir
+            gel.toplama_komutanlarini_gelistir(hepsi=not self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("toplama_komutani_var"))
+            if gel.toplama_komutani_goruldu:
+                self._karakter_ayari_yaz("toplama_komutani_var", True)
+        # Sefer (PvE bölümleri): günde 1-3 kez birkaç bölüm; riskli bölüme gelinince ya da kaybedilince ertesi güne
+        if self._zamani_geldi("sefer_sonraki", (0.3, 6), 0.4):
+            from tasks.sefer import Sefer
+            kazanilan, devam = Sefer(self.goz, self.eller, self.log, self.stop_event).oyna()
+            saat = random.uniform(5, 12) if devam else random.uniform(18, 30)
+            self._karakter_ayari_yaz("sefer_sonraki", time.time() + saat * 3600)
+            if kazanilan:
+                self._one_al("komutan_gelistir_sonraki", 0.5, 4)  # bölüm ödüllerinden Bilgi Kitabı gelir
             self._karakter_ayari_yaz("komutan_gelistir_sonraki", time.time() + random.uniform(14, 40) * 3600)
 
     def rastgele_ittifak_yardimi(self):

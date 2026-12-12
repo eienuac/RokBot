@@ -138,15 +138,18 @@ class Gelisim:
         if balon:
             hedef = (balon["x"] - 8, balon["y"] + 75)
         else:
-            bayrak = self._bul(G + "taverna_bayrak.png", 0.8)
+            # Bayrak açık farkla eşleşir (ikinci en iyi ~0.36); kamera biraz kayınca 0.78'e düşebiliyor
+            bayrak = self._bul(G + "taverna_bayrak.png", 0.7)
             if bayrak:
                 hedef = (bayrak["x"] - 85, bayrak["y"] + 40)
         if not hedef:
+            self.log("🍺 Han şehir ekranında görülmedi, sonra bakılacak.", "GİZLİ")
             return False
         self._bas(hedef[0], hedef[1], 50, 30)
         rastgele_bekle(1.0, 1.8)
         if not self._bul(G + "han_baslik.png", 0.8):
             # Yanlış bina seçildi: boş çimene basıp seçimi bırak
+            self.log("🍺 Han'a basıldı ama Han penceresi açılmadı.", "GİZLİ")
             self._bas(random.uniform(1550, 1700), random.uniform(600, 680), 40, 40)
             rastgele_bekle(0.6, 1.2)
             return False
@@ -270,16 +273,20 @@ class Gelisim:
             rastgele_bekle(1.2, 2.0)
         return yukseltildi
 
-    def toplama_komutanlarini_gelistir(self, en_fazla_sayfa=5):
+    def toplama_komutanlarini_gelistir(self, en_fazla_sayfa=5, hepsi=False):
         """Komutan listesini gezer; 'Toplama' etiketli komutanlara HIZLI SEVİYE ve (heykel yetiyorsa)
-        beceri yükseltmesi yapar. Dönüş: (seviye atlama sayısı, beceri yükseltme sayısı)."""
+        beceri yükseltmesi yapar. hepsi=True: hesapta toplama komutanı yokken sahip olunan bütün komutanlar
+        geliştirilir (sahip olunmayanda seviye/beceri düğmesi olmadığından adımlar kendiliğinden atlanır).
+        Dönüş: (seviye atlama sayısı, beceri yükseltme sayısı); self.toplama_komutani_goruldu da ayarlanır."""
+        self.toplama_komutani_goruldu = False
         from tasks.gezinme import Gezinme
         gez = Gezinme(self.goz, self.eller, self.log)
         if not gez._menu_dugmesi("menu_komutan.png") or not self._bul(GZ + "komutan_baslik.png", 0.75):
             self.log("Komutan ekranı açılamadı.", "UYARI")
             self._sehre_don()
             return 0, 0
-        self.log("⚔️ Toplama komutanları geliştiriliyor...", "BİLGİ")
+        self.log("⚔️ " + ("Toplama komutanı yok, sahip olunan komutanlar geliştiriliyor..." if hepsi
+                         else "Toplama komutanları geliştiriliyor..."), "BİLGİ")
         gorulen, seviye, beceri = [], 0, 0
         onceki_liste = None
         for sayfa in range(en_fazla_sayfa):
@@ -295,7 +302,11 @@ class Gelisim:
                 if any(np.abs(imza - o).mean() < 6 for o in gorulen):
                     continue
                 gorulen.append(imza)
-                if not self._bul(G + "komutan_toplama_etiketi.png", 0.85):
+                toplamaci = bool(self._bul(G + "komutan_toplama_etiketi.png", 0.85))
+                # Sahip olunan komutanın ayrıntısında BECERİLER düğmesi olur (alınmamışta ÇAĞIR)
+                if toplamaci and self._bul(G + "beceriler_butonu.png", 0.8):
+                    self.toplama_komutani_goruldu = True
+                if not toplamaci and not hepsi:
                     continue
                 self._bak(1, 4)
                 n = self._seviye_atla(random.randint(1, 4))
@@ -310,7 +321,7 @@ class Gelisim:
             self.eller.insansi_kaydir(200, int(random.uniform(800, 860)), 200, int(random.uniform(240, 300)),
                                       duration_ms=random.randint(700, 1100))
             rastgele_bekle(1.0, 1.6)
-        self.log(f"⚔️ Toplama komutanları: {seviye} seviye atlandı, {beceri} beceri yükseltildi.", "BİLGİ")
+        self.log(f"⚔️ {'Komutanlar' if hepsi else 'Toplama komutanları'}: {seviye} seviye atlandı, {beceri} beceri yükseltildi.", "BİLGİ")
         self._sehre_don()
         gez._menuyu_kapat()
         return seviye, beceri
