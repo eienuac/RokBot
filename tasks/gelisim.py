@@ -6,12 +6,15 @@ Güvenlik kuralları (elmas / gerçek para / anahtar harcatmamak için):
     asla basılmaz. Mavilik düğmenin pikselinden de doğrulanır.
   - VIP: yalnızca yeşil "HER GÜN ÜCRETSİZ / AL" ve günlük puan sandığının "AL"ına basılır. Yeşil "+",
     "ÖZEL" sandığın fiyat düğmesi ve oklar asla.
-  - Komutan: yalnızca "HIZLI SEVİYE" (Bilgi Kitabı harcar) ve beceri "YÜKSELT" (komutanın kendi heykeli;
-    yalnız sahip olunan >= gereken ise). Tek tek "KULLAN", yıldız yükseltme, "+" (satın alma) ve
-    evrensel heykel "Kullan"a asla basılmaz.
+  - Komutan: "ÇAĞIR" (heykeli tamamlanmış komutan), "HIZLI SEVİYE" (Bilgi Kitabı harcar) ve beceri
+    "YÜKSELT" (komutanın kendi heykeli; yalnız sahip olunan >= gereken ise).
+    Toplama komutanlarında ayrıca: seviye 27'ye kadar, seviye sınırındayken yıldız yükseltme (OTO. EKLE ile
+    Yıldız Işığı / komutan heykelleri) ve evrensel heykel takası (yalnız beceri yükseltmesini tamamlıyorsa).
+    Tek tek "KULLAN", heykel çubuğundaki yeşil "+" (satın alma) ve yıldız ekranındaki "EDİN" asla.
   - Her ekran şablonla doğrulanır; doğrulanamazsa başka yere dokunmadan çıkılır.
 Şablonlar: vision/templates/gelisim/
 """
+import os
 import random
 import re
 import time
@@ -27,6 +30,7 @@ GZ = "gezinme/"
 
 # Komutan listesi (sol sütun) portreleri
 KOMUTAN_KUTULARI = [(110, 300), (293, 300), (110, 510), (293, 510), (110, 715), (293, 715)]
+TOPLAMA_HEDEF_SEVIYE = 27
 
 
 def _mavi_mi(img, x, y):
@@ -210,9 +214,15 @@ class Gelisim:
         g = cv2.cvtColor(img[160:215, 1290:1700], cv2.COLOR_BGR2GRAY)
         return cv2.resize(g, (64, 10)).astype(int)
 
-    def _seviye_atla(self, en_cok):
-        """Ayrıntı ekranında: seviye sınırda değilse HIZLI SEVİYE ile en çok en_cok kez seviye atlatır."""
-        sev = _ocr_kesir(self._ekran(), (1405, 365, 1510, 408))
+    def _seviye_oku(self):
+        """Ayrıntı ekranındaki 'Seviye a/b' (b: yıldıza bağlı sınır). Dönüş: (a, b) ya da None."""
+        return _ocr_kesir(self._ekran(), (1405, 365, 1510, 408))
+
+    def _seviye_atla(self, en_cok, hedef=None):
+        """Ayrıntı ekranında: seviye sınırda (ya da hedefte) değilse HIZLI SEVİYE ile en çok en_cok kez seviye atlatır."""
+        sev = self._seviye_oku()
+        if sev and hedef:
+            sev = (sev[0], min(sev[1], hedef))
         if not sev or sev[0] >= sev[1]:
             return 0
         ok = self._bul(G + "komutan_yukselt_oku.png", 0.8)
@@ -243,8 +253,161 @@ class Gelisim:
             rastgele_bekle(0.8, 1.5)
         return atlanan
 
-    def _beceri_yukselt(self):
-        """Ayrıntı ekranından beceri ekranına geçer; komutanın kendi heykeli yetiyorsa bir kez YÜKSELT'e basar."""
+    def _danismani_gec(self):
+        """İlk kez açılan ekranlardaki Danışman konuşma kutusunu (alttaki açık renk kutu) dokunarak geçer."""
+        for _ in range(5):
+            img = self._ekran()
+            if img is None or not (img[800:1000, 320:1600].reshape(-1, 3).mean(axis=0) > 200).all():
+                return
+            self._bas(random.uniform(1300, 1580), random.uniform(930, 990), 40, 30)
+            rastgele_bekle(1.0, 1.6)
+
+    def _yildiz_yukselt(self, en_cok=4):
+        """Ayrıntı ekranında seviye sınırdayken: yeşil ok → 'Yükseltme Gereksinimleri' → GİT → yıldız ekranı;
+        OTO. EKLE + GELİŞTİR (şansa bağlı, başarısızlık yıldız deneyimi verir). Dönüş: yıldız arttı mı."""
+        # Yıldızların sağındaki turuncu düğme (parıltı animasyonu yüzünden eşik düşük; konumla doğrulanır)
+        dugme = self._bul(G + "yildiz_yukselt_dugmesi.png", 0.62)
+        if dugme and dugme["y"] < 380 and dugme["x"] > 1700:
+            self._bas(dugme["x"], dugme["y"], 40, 30)
+            rastgele_bekle(1.8, 2.8)
+        else:
+            ok = self._bul(G + "komutan_yukselt_oku.png", 0.7)
+            if not ok:
+                return False
+            self._bas(ok["x"], ok["y"], 40, 30)
+            rastgele_bekle(1.2, 2.0)
+            git = self._bul(G + "gereksinim_git.png", 0.8)
+            if not self._bul(G + "yukseltme_gereksinimleri.png", 0.8) or not git:
+                x = kapatma_butonu_bul(self.goz)
+                if x:
+                    self._bas(x["x"], x["y"], 30, 30)
+                    rastgele_bekle(0.8, 1.4)
+                return False
+            self._bas(git["x"], git["y"], 120, 40)
+            rastgele_bekle(1.8, 2.8)
+        self._danismani_gec()
+        if not self._bul(G + "yildiz_oto_ekle.png", 0.8) or not self._bul(G + "yildiz_gelistir.png", 0.8):
+            self._sehre_don()
+            return False
+        basarili = False
+        for _ in range(en_cok):
+            # OTO. EKLE kullanılmaz: Yıldız Işığı bitince başka komutanların heykellerini de koyar.
+            # Yalnızca Yıldız Işığı Heykelleri satırındaki (altında "EDİN" olmayan) hücrelere basılır.
+            if not self._yildiz_isigi_koy():
+                self.log("⭐ Yıldız Işığı Heykeli kalmadı.", "GİZLİ")
+                break
+            gel = self._bul(G + "yildiz_gelistir.png", 0.8)
+            if not gel:
+                break
+            self._bas(gel["x"], gel["y"], 140, 40)
+            time.sleep(oynat(4))
+            self._ag_kesildiyse()
+            if self._bul(G + "yildiz_basarili.png", 0.75):
+                basarili = True
+                self.log("⭐ Komutanın yıldızı yükseltildi.", "BİLGİ")
+                self._bas(random.uniform(800, 1100), random.uniform(980, 1040), 60, 30)
+                rastgele_bekle(1.5, 2.5)
+                break
+            # Başarısız deneme yıldız deneyimi verir; aynı ekranda yeniden denenir
+            rastgele_bekle(0.8, 1.5)
+        geri = self._bul("geri_butonu.png", 0.8) or self._bul("sefer/geri.png", 0.8)
+        self._bas(geri["x"], geri["y"], 40, 40) if geri else self._bas(60, 58, 40, 40)
+        rastgele_bekle(1.2, 2.0)
+        return basarili
+
+    def _edin_var(self, img, x):
+        """Yıldız ekranında x sütunundaki Yıldız Işığı hücresinin altında 'EDİN' (satın alma) düğmesi var mı."""
+        sablon = cv2.imread(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+                                         "vision", "templates", "gelisim", "yildiz_edin.png"))
+        parca = img[280:370, x - 110:x + 110]
+        return cv2.minMaxLoc(cv2.matchTemplate(parca, sablon, cv2.TM_CCOEFF_NORMED))[1] > 0.8
+
+    @staticmethod
+    def _eksi_sayisi(img):
+        """Kaidelerin altındaki kırmızı '−' düğmesi pikselleri (yerleştirilen malzeme göstergesi)."""
+        alt = img[820:1000, 280:1060].reshape(-1, 3).astype(int)
+        return int(((alt[:, 2] > 190) & (alt[:, 1] < 70) & (alt[:, 0] < 70)).sum())
+
+    def _yildiz_isigi_koy(self, en_fazla=6):
+        """Yıldız Işığı hücrelerine basarak en fazla 6 heykel yerleştirir. Dönüş: bir şey yerleşti mi."""
+        konan = 0
+        for x in (1737, 1538, 1340):
+            while konan < en_fazla:
+                img = self._ekran()
+                if self._edin_var(img, x):
+                    break
+                once = self._eksi_sayisi(img)
+                self._bas(x, 215, 50, 50)
+                time.sleep(random.uniform(0.5, 0.9))
+                if self._eksi_sayisi(self._ekran()) <= once + 30:
+                    break
+                konan += 1
+        return konan > 0
+
+    def _evrensel_takas(self):
+        """Beceri ekranında: evrensel (Seçkin/Efsanevi Komutan) heykel 'Kullan' → Heykel Takası. Yalnızca
+        evrensellerle gereken sayıya ulaşılıyorsa ONAYLA'ya basar; ulaşılamıyorsa harcamadan kapatır."""
+        kul = self._bul(G + "evrensel_kullan.png", 0.8)
+        if not kul:
+            return False
+        self._bas(kul["x"], kul["y"] - 45, 60, 50)
+        rastgele_bekle(1.2, 2.0)
+        if not self._bul(G + "heykel_takasi_baslik.png", 0.8):
+            return False
+        for _ in range(40):
+            if not self._bul(G + "takas_ihtiyac_metni.png", 0.75):
+                break
+            arti = self._bul(G + "takas_arti.png", 0.8)
+            if not arti or not _mavi_mi(self._ekran(), arti["x"], arti["y"]):
+                break
+            self._bas(arti["x"], arti["y"], 24, 24)
+            time.sleep(random.uniform(0.35, 0.7))
+        yeter = not self._bul(G + "takas_ihtiyac_metni.png", 0.75)
+        onay = self._bul(G + "takas_onayla.png", 0.85) if yeter else None
+        if onay:
+            self._bas(onay["x"], onay["y"], 140, 40)
+            rastgele_bekle(1.5, 2.5)
+            self._ag_kesildiyse()
+            self.log("🗿 Evrensel heykel komutan heykeline dönüştürüldü.", "BİLGİ")
+        if self._bul(G + "heykel_takasi_baslik.png", 0.8):
+            x = kapatma_butonu_bul(self.goz)
+            if x:
+                self._bas(x["x"], x["y"], 30, 30)
+                rastgele_bekle(0.8, 1.4)
+        return bool(onay)
+
+    def komutan_cagir(self):
+        """Komutan ekranında heykeli tamamlanmış ('Çağır' etiketli) komutanları çağırır. Dönüş: sayı."""
+        cagrilan = 0
+        for _ in range(4):
+            etiket = self._bul(G + "cagir_etiketi.png", 0.8)
+            if not etiket or etiket["x"] > 400:
+                break
+            self._bas(etiket["x"], etiket["y"] - 40, 50, 40)
+            rastgele_bekle(1.0, 1.6)
+            dugme = self._bul(G + "cagir_butonu.png", 0.8)
+            if not dugme:
+                break
+            self._bak(0.8, 3)
+            self._bas(dugme["x"], dugme["y"], 150, 50)
+            time.sleep(oynat(3.5))
+            self._ag_kesildiyse()
+            for _ in range(4):
+                onay = self._bul(G + "han_komutan_onayla.png", 0.85)
+                if onay:
+                    self._bas(onay["x"], onay["y"], 140, 40)
+                    rastgele_bekle(1.5, 2.5)
+                    break
+                time.sleep(1.2)
+            cagrilan += 1
+            self.log("🎖️ Yeni komutan çağrıldı.", "BİLGİ")
+            if not self._bul(GZ + "komutan_baslik.png", 0.75):
+                break
+        return cagrilan
+
+    def _beceri_yukselt(self, evrensel=False):
+        """Ayrıntı ekranından beceri ekranına geçer; komutanın kendi heykeli yetiyorsa bir kez YÜKSELT'e basar.
+        evrensel=True: kendi heykeli yetmiyorsa eksik, evrensel heykel takasıyla tamamlanabiliyorsa tamamlanır."""
         bec = self._bul(G + "beceriler_butonu.png", 0.8)
         if not bec:
             return False
@@ -257,6 +420,8 @@ class Gelisim:
         yukseltildi = False
         img = self._ekran()
         kesir = _ocr_kesir(img, (1110, 955, 1225, 1005))
+        if evrensel and kesir and kesir[1] > 0 and kesir[0] < kesir[1] and self._evrensel_takas():
+            kesir = _ocr_kesir(self._ekran(), (1110, 955, 1225, 1005))
         yuk = self._bul(G + "beceri_yukselt_butonu.png", 0.85)
         if kesir and kesir[1] > 0 and kesir[0] >= kesir[1] and yuk:
             self._bas(yuk["x"], yuk["y"], 140, 40)
@@ -287,7 +452,8 @@ class Gelisim:
             return 0, 0
         self.log("⚔️ " + ("Toplama komutanı yok, sahip olunan komutanlar geliştiriliyor..." if hepsi
                          else "Toplama komutanları geliştiriliyor..."), "BİLGİ")
-        gorulen, seviye, beceri = [], 0, 0
+        cagrilan = self.komutan_cagir()
+        gorulen, seviye, beceri, yildiz = [], 0, 0, 0
         onceki_liste = None
         for sayfa in range(en_fazla_sayfa):
             liste = cv2.cvtColor(self._ekran()[200:960, 20:390], cv2.COLOR_BGR2GRAY)
@@ -309,11 +475,20 @@ class Gelisim:
                 if not toplamaci and not hepsi:
                     continue
                 self._bak(1, 4)
-                n = self._seviye_atla(random.randint(1, 4))
+                if toplamaci:
+                    # Toplama komutanı: 27'ye kadar seviye; sınırda (10/20) kalırsa yıldız yükseltip devam
+                    n = self._seviye_atla(30, hedef=TOPLAMA_HEDEF_SEVIYE)
+                    sev = self._seviye_oku() if n >= 0 else None
+                    if sev and sev[0] >= sev[1] and sev[1] < TOPLAMA_HEDEF_SEVIYE and self._yildiz_yukselt():
+                        yildiz += 1
+                        m = self._seviye_atla(30, hedef=TOPLAMA_HEDEF_SEVIYE)
+                        n = n + m if m >= 0 else m
+                else:
+                    n = self._seviye_atla(random.randint(1, 4))
                 if n < 0:
                     return seviye, beceri
                 seviye += n
-                if random.random() < 0.9 and self._beceri_yukselt():
+                if (toplamaci or random.random() < 0.9) and self._beceri_yukselt(evrensel=toplamaci):
                     beceri += 1
                 if not self._bul(GZ + "komutan_baslik.png", 0.75):
                     self._sehre_don()
@@ -321,7 +496,8 @@ class Gelisim:
             self.eller.insansi_kaydir(200, int(random.uniform(800, 860)), 200, int(random.uniform(240, 300)),
                                       duration_ms=random.randint(700, 1100))
             rastgele_bekle(1.0, 1.6)
-        self.log(f"⚔️ {'Komutanlar' if hepsi else 'Toplama komutanları'}: {seviye} seviye atlandı, {beceri} beceri yükseltildi.", "BİLGİ")
+        self.log(f"⚔️ {'Komutanlar' if hepsi else 'Toplama komutanları'}: {seviye} seviye atlandı, {beceri} beceri yükseltildi"
+                 + (f", {yildiz} yıldız" if yildiz else "") + (f", {cagrilan} komutan çağrıldı" if cagrilan else "") + ".", "BİLGİ")
         self._sehre_don()
         gez._menuyu_kapat()
         return seviye, beceri
