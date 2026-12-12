@@ -41,7 +41,7 @@ HIZLI_SN, YAVAS_SN, SINYAL_SN = 10, 1800, 20
 LOG_SATIRI = 250
 MODULLER = ["rss_aktif", "egitim_aktif", "bina_aktif", "barbar_aktif", "hastane_aktif", "gorev_aktif",
             "kesif_aktif", "rapor_aktif", "karakter_dongusu", "yorgunluk_aktif", "akademi_aktif",
-            "sehir_kaynak_aktif"]
+            "sehir_kaynak_aktif", "oynansin"]
 SATIR = re.compile(r"^\[(\d\d:\d\d:\d\d)\] (?:\[[^\]]*\] )?\[([^\]]+)\] -> (.*)$")
 
 

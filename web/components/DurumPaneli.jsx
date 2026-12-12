@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useDurum, goreli, saatMetni } from "../lib/useDurum";
-import { MODULLER } from "../lib/moduller";
+import { MODULLER, OYNANSIN } from "../lib/moduller";
 import { kisalt } from "../lib/bicim";
 
 const KOMUT_ADI = { durdur: "Botu durdur", baslat: "Botu başlat", modul: "Modül" };
@@ -177,7 +177,7 @@ export default function DurumPaneli() {
                 <span className={`komut-durum ${k.bitti ? "iyi" : k.alindi ? "uyari" : "sonuk"}`}>
                   {k.bitti ? "✓ Tamam" : k.alindi ? "… Uygulanıyor" : "⏳ Bekliyor"}
                 </span>
-                <span>{KOMUT_ADI[k.komut]}{k.komut === "modul" && k.arg ? `: ${k.arg.karakter} · ${MODULLER.find(([a]) => a === k.arg.modul)?.[1] ?? k.arg.modul} ${k.arg.deger ? "aç" : "kapat"}` : ""}</span>
+                <span>{KOMUT_ADI[k.komut]}{k.komut === "modul" && k.arg ? `: ${k.arg.karakter} · ${k.arg.modul === OYNANSIN ? "Oynansın" : MODULLER.find(([a]) => a === k.arg.modul)?.[1] ?? k.arg.modul} ${k.arg.deger ? "aç" : "kapat"}` : ""}</span>
                 <span className="soluk">{k.sonuc || goreli(k.olusturma - an)}</span>
               </li>
             ))}
@@ -190,11 +190,22 @@ export default function DurumPaneli() {
 
       <h2 className="bolum">Karakterler</h2>
       <div className="karakterler">
-        {(v.karakterler || []).map((k) => (
-          <div key={k.ad} className={`kart karakter ${k.aktif ? "aktif" : ""}`}>
+        {(v.karakterler || []).map((k) => {
+          const oAnahtar = `${k.ad}:${OYNANSIN}`;
+          const oBekliyor = oAnahtar in bekleyen;
+          const oynansin = oBekliyor ? bekleyen[oAnahtar] : k.moduller[OYNANSIN] !== false;
+          return (
+          <div key={k.ad} className={`kart karakter ${k.aktif ? "aktif" : ""} ${oynansin ? "" : "kapali"}`}>
             <div className="karakter-ust">
               <h3>{k.ad}</h3>
               {k.aktif && <span className="etiket-rozet">Aktif</span>}
+              {!oynansin && <span className="etiket-rozet kapali-rozet">Oynanmıyor</span>}
+              <label className={`anahtar oynansin ${oBekliyor ? "bekliyor" : ""}`} title="Kapalıysa bot bu karaktere geçmez">
+                <input type="checkbox" checked={oynansin} disabled={oBekliyor}
+                  onChange={(e) => modulDegistir(k.ad, OYNANSIN, e.target.checked)} />
+                <span className="kaydirici" aria-hidden="true" />
+                <span>Oynansın</span>
+              </label>
             </div>
             <dl className="bilgiler">
               {[
@@ -225,7 +236,8 @@ export default function DurumPaneli() {
               })}
             </div>
           </div>
-        ))}
+          );
+        })}
       </div>
     </>
   );

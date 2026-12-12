@@ -149,6 +149,42 @@ class BotApp(ctk.CTk):
         # Profil listesini sakla (mutable referans)
         w["_profil_listesi"] = []
 
+        # Oynanacak karakterler: kapatılan karaktere bot hiç geçmez (char_state -> moduller.oynansin)
+        oyna_fr = ctk.CTkFrame(sf, fg_color="transparent")
+        oyna_fr.pack(fill="x", pady=2)
+
+        def _oynansin_yaz(port, ad, deger):
+            dosya = f"char_state_{port}_{ad}.json"
+            try:
+                data = {}
+                if os.path.exists(dosya):
+                    with open(dosya, 'r', encoding='utf-8') as f:
+                        data = json.load(f)
+                data.setdefault("moduller", {})["oynansin"] = bool(deger)
+                with open(dosya, 'w', encoding='utf-8') as f:
+                    json.dump(data, f, indent=2, ensure_ascii=False)
+                log_yaz(f"{ad}: {'oynanacak' if deger else 'artık oynanmayacak'}.", "BAŞARILI" if deger else "UYARI")
+            except Exception as e:
+                log_yaz(f"{ad} oynanma ayarı yazılamadı: {e}", "HATA")
+
+        def _oynansin_listesi(port, profiller):
+            for child in oyna_fr.winfo_children():
+                child.destroy()
+            if not port or profiller == ["varsayilan"]:
+                return
+            ctk.CTkLabel(oyna_fr, text="🎮 Oynansın:", width=85, anchor="w",
+                         font=ctk.CTkFont(weight="bold")).pack(side="left")
+            for ad in profiller:
+                acik = True
+                try:
+                    with open(f"char_state_{port}_{ad}.json", 'r', encoding='utf-8') as f:
+                        acik = json.load(f).get("moduller", {}).get("oynansin", True) is not False
+                except Exception:
+                    pass
+                var = ctk.BooleanVar(value=acik)
+                ctk.CTkCheckBox(oyna_fr, text=ad, variable=var, width=20,
+                                command=lambda a=ad, v=var, p=port: _oynansin_yaz(p, a, v.get())).pack(side="left", padx=(0, 8))
+
         def _profilleri_yukle():
             """Port'a göre mevcut profilleri bul ve combo'yu güncelle."""
             port = w["port"].get().strip()
@@ -176,6 +212,7 @@ class BotApp(ctk.CTk):
             w["_profil_listesi"].clear()
             w["_profil_listesi"].extend(profiller)
             profil_combo.configure(values=profiller)
+            _oynansin_listesi(port, profiller)
             
             # Aktif karakteri seç
             aktif = "varsayilan"
@@ -463,8 +500,8 @@ class BotApp(ctk.CTk):
                         data = json.load(f)
                 except: pass
             
-            # Modüller
-            data["moduller"] = {}
+            # Modüller (oynansin gibi bu formda olmayan anahtarlar korunur)
+            data["moduller"] = {k: v for k, v in data.get("moduller", {}).items() if k == "oynansin"}
             for key in ["rss_aktif", "egitim_aktif", "bina_aktif", "karakter_dongusu",
                          "yorgunluk_aktif", "kesif_aktif", "hastane_aktif", "gorev_aktif", "barbar_aktif",
                          "akademi_aktif", "sehir_kaynak_aktif"]:

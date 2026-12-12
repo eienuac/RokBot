@@ -222,6 +222,14 @@ class KarakterGorevi:
         
         return None
 
+    def oynansin(self, ad):
+        """Kullanıcı bu karakterin oynanmasını kapatmadıysa True (char_state -> moduller.oynansin)."""
+        try:
+            with open(f"char_state_{self.port}_{ad}.json", encoding="utf-8") as f:
+                return json.load(f).get("moduller", {}).get("oynansin", True) is not False
+        except Exception:
+            return True
+
     def karakter_listesi_al(self):
         """vision/templates/karakterler dizinindeki .png dosyalarını döner."""
         if not os.path.exists(self.template_dizini):
@@ -290,7 +298,9 @@ class KarakterGorevi:
         digerleri = sira[:-1]
         random.shuffle(digerleri)
         sira = digerleri + sira[-1:]
-        if hedef in adlar and hedef != aktif_karakter:
+        # Oynanması kapatılan karakterlere geçilmez (aktif karakter son denemede kalır)
+        sira = [i for i in sira if i == sira[-1] or self.oynansin(adlar[i])]
+        if hedef in adlar and hedef != aktif_karakter and adlar.index(hedef) in sira:
             sira.remove(adlar.index(hedef))
             sira.insert(0, adlar.index(hedef))
         for sıradaki_index in sira:
@@ -303,7 +313,7 @@ class KarakterGorevi:
                 # Menüler açık kalmasın (boşa tıklama başlık çubuğuna denk gelip pencereyi kapatmıyordu)
                 self.menuleri_kapat()
                 # Tek karakter varsa yapılacak bir şey yok; birden fazlaysa diğerlerine geçilemedi demektir
-                return len(karakterler) == 1
+                return len(sira) == 1
 
             self.log(f"Sıradaki karakter aranıyor: {hedef_karakter_adi}", "BİLGİ")
         

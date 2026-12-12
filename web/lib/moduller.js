@@ -13,4 +13,6 @@ export const MODULLER = [
   ["karakter_dongusu", "Karakter döngüsü"],
   ["yorgunluk_aktif", "Yorgunluk / mola"],
 ];
-export const MODUL_ANAHTARLARI = MODULLER.map(([a]) => a);
+// Karakterin bot tarafından oynanıp oynanmayacağı (kapalıysa bot o karaktere hiç geçmez)
+export const OYNANSIN = "oynansin";
+export const MODUL_ANAHTARLARI = [...MODULLER.map(([a]) => a), OYNANSIN];

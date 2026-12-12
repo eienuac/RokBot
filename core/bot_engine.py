@@ -149,6 +149,19 @@ class BotMotoru:
         sonraki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("egitim_sonraki_kontrol")
         return bool(sonraki and sonraki > time.time())
 
+    def _oynanir(self, ad):
+        """Kullanıcı bu karakterin oynanmasını kapatmadıysa True (char_state -> moduller.oynansin)."""
+        return self.karakter_ayarlarini_yukle(ad).get("moduller", {}).get("oynansin", True) is not False
+
+    def _oynanan_digerleri(self, aktif):
+        """Aktif dışındaki, oynanması açık karakterler."""
+        klasor = os.path.join("vision", "templates", "karakterler")
+        try:
+            adlar = [os.path.splitext(f)[0] for f in os.listdir(klasor) if f.lower().endswith(".png")]
+        except Exception:
+            return []
+        return [ad for ad in adlar if ad != aktif and self._oynanir(ad)]
+
     def _diger_karakter_isi(self, aktif):
         """Diğer karakterlerden en erken işi olan: (karakter, kalan_sn). Eğitim bitişi ve kıta dönüşü bilinen
         karakterlere bakılır; bilinmeyenler sıradan karakter döngüsüyle ziyaret edilir. Yoksa None."""
@@ -161,7 +174,7 @@ class BotMotoru:
         simdi = time.time()
         en_iyi = None
         for ad in adlar:
-            if ad == aktif:
+            if ad == aktif or not self._oynanir(ad):
                 continue
             durum = self.karakter_ayarlarini_yukle(ad)
             char_mod = durum.get("moduller", {})
@@ -188,7 +201,7 @@ class BotMotoru:
         moduller = self.ayarlar.get("moduller", {})
         liste = []
         for ad in adlar:
-            if ad == aktif:
+            if ad == aktif or not self._oynanir(ad):
                 continue
             durum = self.karakter_ayarlarini_yukle(ad)
             char_mod = durum.get("moduller", {})
@@ -547,8 +560,18 @@ class BotMotoru:
                 aktif_karakter = self.get_aktif_karakter_adi()
                 char_state = self.karakter_ayarlarini_yukle(aktif_karakter)
                 char_mod = char_state.get("moduller", {})
+                # Kullanıcı bu karakterin oynanmasını kapattıysa: hiçbir iş yapılmaz, oynanan başka karaktere geçilir
+                kapali_karakter = bool(aktif_karakter) and not self._oynanir(aktif_karakter) and bool(self._oynanan_digerleri(aktif_karakter))
+                if kapali_karakter and getattr(self, "_kapali_bildirilen", None) != aktif_karakter:
+                    self.log(f"⛔ {aktif_karakter} oynanmıyor (kapatıldı), başka karaktere geçilecek.", "UYARI")
+                    self._kapali_bildirilen = aktif_karakter
+                elif aktif_karakter and not kapali_karakter and not self._oynanir(aktif_karakter) and getattr(self, "_kapali_bildirilen", None) != aktif_karakter:
+                    self.log(f"⚠️ {aktif_karakter} kapalı ama oynanması açık başka karakter yok; bu karakterle devam ediliyor.", "UYARI")
+                    self._kapali_bildirilen = aktif_karakter
 
                 def mod_aktif(anahtar, varsayilan=True):
+                    if kapali_karakter:
+                        return anahtar == "karakter_dongusu"
                     # Anti-Cheat: yorgunluk_aktif varsayılan True (eski: GUI'den geliyordu)
                     if anahtar == "yorgunluk_aktif":
                         varsayilan = True
@@ -567,6 +590,9 @@ class BotMotoru:
                 def karakter_gecisi_hazir():
                     """Döngü açık, bekleme dolmuş ve bu karakterde toplama + eğitim yapılmışsa True.
                     Başka karakterin işi hazırsa, bu karakterde hazır iş kalmadığı anda (bekleme beklenmeden) True."""
+                    if kapali_karakter:
+                        # Geçiş başarısız olursa her döngüde yeniden denenmesin: en az 2 dk ara
+                        return self.tracker.hazir_mi("karakter", 120)
                     if diger_hazir() and not self._mola_oncesi_hazir_is_var():
                         return True
                     if not (mod_aktif("karakter_dongusu", False) and self.tracker.hazir_mi("karakter", self._cooldown_sn("karakter_dk"))):

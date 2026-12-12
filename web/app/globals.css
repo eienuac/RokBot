@@ -110,6 +110,11 @@ button.tehlike { background: #3a1d1e; border-color: var(--kritik); color: #ffd7d
 .karakter-ust { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
 .karakter h3 { margin: 0; font-size: 16px; }
 .etiket-rozet { font-size: 11px; background: #1b3352; color: #9cc8f7; border-radius: 20px; padding: 3px 9px; }
+.karakter-ust { gap: 8px; }
+.karakter-ust h3 { margin-right: auto; }
+.kapali-rozet { background: #4a1f24; color: #f3a6ad; }
+.karakter.kapali .bilgiler, .karakter.kapali .moduller { opacity: .45; }
+.anahtar.oynansin { font-weight: 600; }
 .bilgiler { display: flex; flex-direction: column; gap: 4px; margin: 0 0 12px; font-size: 13px; }
 .bilgi { display: flex; justify-content: space-between; gap: 12px; }
 .bilgiler dt { color: var(--yazi-2); }
