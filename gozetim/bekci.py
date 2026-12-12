@@ -177,6 +177,10 @@ def uyku_mesaji_mi(mesaj):
     return "derin uykuya" in mesaj or bool(re.search(r"[Mm]ola(?:sı)? başlıyor", mesaj))
 
 
+# Mola/uyku sırasında yazılan ama molayı bitirmeyen satırlar (gece yarısı günün profili yeniden belirlenir)
+MOLAYI_BOZMAZ = re.compile(r"Mola zamanı|ara veriliyor|Günün Bot Profili Belirlendi")
+
+
 def beklenen_sessizlik(mesaj):
     """Uyku/mola mesajından o süre boyunca log gelmeyeceğini çıkarır (saniye)."""
     m = re.search(r"\((\d+)dk (\d+)sn\) derin uykuya", mesaj)
@@ -216,7 +220,7 @@ def main():
                 g.seek(max(0, os.path.getsize(LOG) - 20000))
                 for eski in reversed(g.read().splitlines()):
                     em = SATIR.match(eski)
-                    if not em or em.group(2) == "GİZLİ" or re.search(r"Mola zamanı|ara veriliyor", em.group(3)):
+                    if not em or em.group(2) == "GİZLİ" or MOLAYI_BOZMAZ.search(em.group(3)):
                         continue
                     if uyku_mesaji_mi(em.group(3)):
                         uykuda = True
@@ -294,8 +298,8 @@ def main():
             continue
         tur, mesaj = m.group(2), m.group(3)
         # GİZLİ satırlar (örn. uykuya geçerken "Persistent Shell kapatıldı") uyku bilgisini bozmasın
-        # Mola mesajının hemen ardından gelen "💤 Mola zamanı, ... ara veriliyor" satırı da mola süresini sıfırlamasın
-        if tur != "GİZLİ" and not (uykuda and re.search(r"Mola zamanı|ara veriliyor", mesaj)):
+        # Mola mesajının hemen ardından gelen "💤 Mola zamanı, ... ara veriliyor" ya da gece yarısı profil satırı da mola süresini sıfırlamasın
+        if tur != "GİZLİ" and not (uykuda and MOLAYI_BOZMAZ.search(mesaj)):
             izin_verilen_sessizlik = beklenen_sessizlik(mesaj)
             uykuda = uyku_mesaji_mi(mesaj)
 
