@@ -50,6 +50,7 @@ class BotApp(ctk.CTk):
         gui_icin_dinleyici_ekle(self.konsola_yaz)
         self.geri_cagir_suruyor = set()
         self.seviye_okuma_suruyor = set()
+        self.yeni_karakter_suruyor = {}   # idx -> stop_event
         self._telegram_yukle()
         # Uzak panel ajanı (rokbot-panel.vercel.app): her hesap için arka planda durum gönderir, komut alır
         try:
@@ -226,6 +227,12 @@ class BotApp(ctk.CTk):
                 if os.path.exists(eski_png):
                     try: os.rename(eski_png, yeni_png)
                     except: pass
+                # Sol üst profil resmi de taşınsın (profil listesi karakter_pp'si olanları gösteriyor)
+                eski_pp = os.path.join("vision", "templates", "karakter_pp", f"{eski_ad}.png")
+                if os.path.exists(eski_pp):
+                    try: os.rename(eski_pp, os.path.join("vision", "templates", "karakter_pp", f"{yeni_ad}.png"))
+                    except: pass
+                _isim_kaydini_tasi(eski_ad, yeni_ad)
                 
                 i = w["_profil_listesi"].index(eski_ad)
                 w["_profil_listesi"][i] = yeni_ad
@@ -244,6 +251,22 @@ class BotApp(ctk.CTk):
                     except: pass
                 log_yaz(f"Profil '{eski_ad}' → '{yeni_ad}'", "BAŞARILI")
 
+        def _isim_kaydini_tasi(eski_ad, yeni_ad):
+            """Adıyla bulunan (yeni) karakterlerin kaydını (karakterler/isimler.json) taşır ya da siler."""
+            yol = os.path.join("vision", "templates", "karakterler", "isimler.json")
+            try:
+                with open(yol, 'r', encoding='utf-8') as f:
+                    d = json.load(f)
+            except Exception:
+                return
+            if eski_ad not in d:
+                return
+            oyundaki = d.pop(eski_ad)
+            if yeni_ad:
+                d[yeni_ad] = oyundaki
+            with open(yol, 'w', encoding='utf-8') as f:
+                json.dump(d, f, ensure_ascii=False, indent=2)
+
         def _profili_sil():
             ad = profil_combo.get().strip()
             port = w["port"].get().strip()
@@ -259,6 +282,7 @@ class BotApp(ctk.CTk):
             if os.path.exists(png_d):
                 try: os.remove(png_d)
                 except: pass
+            _isim_kaydini_tasi(ad, None)
             
             w["_profil_listesi"].remove(ad)
             profil_combo.configure(values=w["_profil_listesi"])
@@ -408,6 +432,10 @@ class BotApp(ctk.CTk):
         w["btn_geri_cagir"] = ctk.CTkButton(btn_fr3, text="↩️ Kıtaları Geri Çağır", fg_color="#8e44ad",
                                             command=lambda i=idx: self.kitalari_geri_cagir(i))
         w["btn_geri_cagir"].pack(fill="x", padx=3)
+        btn_fr5 = ctk.CTkFrame(sf, fg_color="transparent"); btn_fr5.pack(fill="x", pady=3)
+        w["btn_yeni_karakter"] = ctk.CTkButton(btn_fr5, text="🆕 Yeni Karakter Aç (Maya + Eğitim)", fg_color="#d35400",
+                                               command=lambda i=idx: self.yeni_karakter_ac(i))
+        w["btn_yeni_karakter"].pack(fill="x", padx=3)
 
         btn_fr2 = ctk.CTkFrame(sf, fg_color="transparent"); btn_fr2.pack(fill="x", pady=5)
         w["btn_baslat"] = ctk.CTkButton(btn_fr2, text="▶ BAŞLAT", fg_color="#27ae60", width=185,
@@ -890,6 +918,8 @@ class BotApp(ctk.CTk):
         return any(i != haric and k["thread"].is_alive() for i, k in self.bot_threads.items())
 
     def botu_baslat(self, idx):
+        if idx in self.yeni_karakter_suruyor:
+            log_yaz(f"Hesap {idx}: Yeni karakter açma bitmeden bot başlatılamaz.", "UYARI"); return
         if idx in self.geri_cagir_suruyor:
             log_yaz(f"Hesap {idx}: Kıta geri çağırma bitmeden bot başlatılamaz.", "UYARI"); return
         if idx in self.seviye_okuma_suruyor:
@@ -934,6 +964,9 @@ class BotApp(ctk.CTk):
         self.after(0, lambda: self._bot_durdu(idx))
 
     def botu_durdur(self, idx):
+        if idx in self.yeni_karakter_suruyor:
+            self.yeni_karakter_suruyor[idx].set()
+            log_yaz(f"Hesap {idx}: Yeni karakter açma durduruluyor...", "SİSTEM")
         if idx in self.bot_threads:
             self.bot_threads[idx]["stop_event"].set()
             self.hesap_tablari[idx]["btn_durdur"].configure(state="disabled")
@@ -1012,6 +1045,75 @@ class BotApp(ctk.CTk):
         except Exception as e:
             log_yaz(f"Hesap {idx}: Bina seviyesi okuma hatası: {e}", "HATA")
         self.after(0, lambda: self._seviye_oku_bitti(idx))
+
+    # ═══ Yeni karakter ═══
+    def yeni_karakter_ac(self, idx):
+        """Yeni karakter açar (Maya), oyunun başlangıç eğitimini geçer ve karakteri bota tanıtır
+        (karakter döngüsüne girer, kendi profili oluşur). Bot aynı hesapta çalışırken başlamaz."""
+        calisan = self.bot_threads.get(idx)
+        if calisan and calisan["thread"].is_alive():
+            log_yaz(f"Hesap {idx}: Bot çalışırken yeni karakter açılamaz, önce botu durdurun.", "UYARI"); return
+        if idx in self.geri_cagir_suruyor or idx in self.seviye_okuma_suruyor or idx in self.yeni_karakter_suruyor:
+            log_yaz(f"Hesap {idx}: Başka bir işlem sürüyor, bitmesini bekleyin.", "UYARI"); return
+        ayar = self._ayarlari_topla(idx)
+        if not ayar["port"]:
+            log_yaz(f"Hesap {idx}: Port girilmedi!", "HATA"); return
+        sira = ctk.CTkInputDialog(
+            title="Yeni Karakter",
+            text="Hangi krallıkta açılsın? Yeni karakter yaratma listesindeki sıra (1-4, 1 = en yeni krallık).\n"
+                 "Her krallıkta en fazla 2 karakter olabilir.").get_input()
+        if sira is None:
+            return
+        try:
+            sira = int(sira.strip())
+            if not 1 <= sira <= 4:
+                raise ValueError
+        except ValueError:
+            log_yaz(f"Hesap {idx}: Krallık sırası 1-4 arası bir sayı olmalı.", "HATA"); return
+        ad = ctk.CTkInputDialog(
+            title="Yeni Karakter",
+            text="Botta görünecek profil adı (boşluksuz). Boş bırakılırsa oyundaki adı kullanılır.").get_input()
+        if ad is None:
+            return
+        stop_event = threading.Event()
+        self.yeni_karakter_suruyor[idx] = stop_event
+        w = self.hesap_tablari[idx]
+        for b in ("btn_yeni_karakter", "btn_baslat", "btn_geri_cagir", "btn_seviye_oku"):
+            w[b].configure(state="disabled")
+        w["btn_durdur"].configure(state="normal")
+        log_yaz(f"Hesap {idx}: Yeni karakter açılıyor ({sira}. krallık). Eğitim ~25 dk sürer; DURDUR ile kesilebilir.", "SİSTEM")
+        threading.Thread(target=self._yeni_karakter_thread, args=(ayar, idx, sira - 1, ad.strip(), stop_event),
+                         daemon=True).start()
+
+    def _yeni_karakter_thread(self, ayar, idx, krallik_sira, ad, stop_event):
+        try:
+            from tasks.tutorial import EgitimGorevi
+            from tasks.character_switch import KarakterGorevi
+            motor = BotMotoru(ayar)
+            eg = EgitimGorevi(motor.port, stop_event=stop_event, goz=motor.goz, eller=motor.eller,
+                              krallik_sira=krallik_sira)
+            if not eg.karakter_olustur():
+                log_yaz(f"Hesap {idx}: Yeni karakter oluşturulamadı.", "HATA")
+            elif not eg.egitimi_gec():
+                log_yaz(f"Hesap {idx}: Eğitim tamamlanamadı; karakter açıldı ama bota eklenmedi.", "HATA")
+            elif not stop_event.is_set():
+                kayit = KarakterGorevi(port=motor.port, stop_event=stop_event, goz=motor.goz,
+                                       eller=motor.eller).yeni_karakteri_kaydet(ad or None)
+                if kayit:
+                    log_yaz(f"Hesap {idx}: '{kayit}' hazır; bot başlatılınca karakter döngüsüne girer.", "BAŞARILI")
+        except Exception as e:
+            log_yaz(f"Hesap {idx}: Yeni karakter açma hatası: {e}", "HATA")
+        self.after(0, lambda: self._yeni_karakter_bitti(idx))
+
+    def _yeni_karakter_bitti(self, idx):
+        self.yeni_karakter_suruyor.pop(idx, None)
+        w = self.hesap_tablari[idx]
+        for b in ("btn_yeni_karakter", "btn_baslat", "btn_geri_cagir", "btn_seviye_oku"):
+            w[b].configure(state="normal")
+        w["btn_durdur"].configure(state="disabled")
+        yenile = w.get("_profilleri_yukle")
+        if yenile:
+            yenile()
 
     def _seviye_oku_bitti(self, idx):
         self.seviye_okuma_suruyor.discard(idx)
