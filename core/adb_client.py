@@ -11,6 +11,37 @@ from utils import dokunma
 # Elmas harcayan düğmelerin yanına asla gitmesin diye varsayılan kapalı.
 ISKALAMA_OLASILIGI = 0.03
 
+ADB_YOLU = r"C:\LDPlayer\LDPlayer9\adb.exe"
+_SERILER = {}
+
+
+def adb_seri(port, adb_yolu=ADB_YOLU):
+    """Emülatörün adb adı. LDPlayer açılırken kendi adb sunucusunu başlatır ve emülatöre "emulator-<port-1>"
+    adıyla zaten bağlıdır (her LDPlayer kullanıcısında olan bağlantı). Bot "adb connect 127.0.0.1:<port>" ile
+    ikinci bir bağlantı açarsa emülatörün içinde (/proc/net/tcp6) fazladan bir adb bağlantısı görünür:
+    o yüzden var olan bağlantı kullanılır, botun eskiden açtığı bağlantı kapatılır."""
+    port = str(port)
+    if port in _SERILER:
+        return _SERILER[port]
+    bayrak = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    emu = f"emulator-{int(port) - 1}"
+    tcp = f"127.0.0.1:{port}"
+    try:
+        liste = subprocess.run([adb_yolu, "devices"], capture_output=True, text=True, timeout=15,
+                               creationflags=bayrak).stdout
+    except Exception:
+        liste = ""
+    satirlar = [l.split() for l in liste.splitlines()]
+    if [emu, "device"] in [s[:2] for s in satirlar]:
+        seri = emu
+        if [tcp, "device"] in [s[:2] for s in satirlar]:
+            subprocess.run([adb_yolu, "disconnect", tcp], capture_output=True, timeout=10, creationflags=bayrak)
+    else:
+        subprocess.run([adb_yolu, "connect", tcp], capture_output=True, timeout=15, creationflags=bayrak)
+        seri = tcp
+    _SERILER[port] = seri
+    return seri
+
 
 class EmulatorBaglantisi:
     def __init__(self, port):
@@ -19,11 +50,9 @@ class EmulatorBaglantisi:
         """
         self.port = str(port)
         # LDPlayer'ın kendi ADB'sinin tam yolu
-        self.adb_yolu = r"C:\LDPlayer\LDPlayer9\adb.exe"
-
-        # Bağlantıyı zorla tazele
-        subprocess.run(f'"{self.adb_yolu}" connect 127.0.0.1:{self.port}', shell=True, capture_output=True)
-        log_yaz(f"ADB: 127.0.0.1:{self.port} adresine bağlantı aktif.", "BAĞLANTI", etiket=self.port)
+        self.adb_yolu = ADB_YOLU
+        self.seri = adb_seri(self.port, self.adb_yolu)
+        log_yaz(f"ADB: {self.seri} bağlantısı kullanılıyor.", "BAĞLANTI", etiket=self.port)
 
         # Anti-Cheat: Lazy Shell — sadece komut anında açılır, 5sn boşta kalınca otomatik kapanır
         from core.persistent_adb import PersistentADB
@@ -43,7 +72,7 @@ class EmulatorBaglantisi:
 
     def adb_kabuk(self, komut, zaman_asimi=15):
         """Emülatörde tek seferlik shell komutu çalıştırır, çıktısını döner."""
-        sonuc = subprocess.run([self.adb_yolu, "-s", f"127.0.0.1:{self.port}", "shell", komut],
+        sonuc = subprocess.run([self.adb_yolu, "-s", self.seri, "shell", komut],
                                capture_output=True, text=True, timeout=zaman_asimi,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return sonuc.stdout or ""
@@ -230,6 +259,9 @@ class EmulatorBaglantisi:
         araliklar: önceki hareketin (kisa, uzun) parmak aralıkları; oran<1 ile geri dönüş o yolun bir kısmı kadar olur.
         RoK'ta şehrin varsayılan görünümü en uzak hal (fazla uzaklaştırınca haritaya geçer), haritada kendi şehrinin
         üstünde yakınlaştırınca şehre girer: geri dönüşler bu yüzden kısmi yapılır. Dönüş: (kisa, uzun) ya da None."""
+        if self.input_manager.fare_kipi:
+            # Fareyle oynayan LDPlayer kullanıcısı iki parmak dokunuşu üretemez (tekerlek de imlecin altına dokunuyor)
+            return None
         cx, cy = merkez or (random.gauss(960, 120), random.gauss(560, 80))
         cx, cy = min(1500, max(420, cx)), min(800, max(330, cy))
         kisa, uzun = araliklar or (random.uniform(190, 260), random.uniform(330, 460))

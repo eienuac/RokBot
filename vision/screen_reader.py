@@ -36,6 +36,57 @@ class BITMAPINFO(ctypes.Structure):
         ("bmiColors", ctypes.wintypes.DWORD * 3)
     ]
 
+def render_penceresi_bul(port):
+    """LDPlayer'ın oyun penceresini (RenderWindow) Windows API üzerinden bulur."""
+    user32 = ctypes.windll.user32
+    
+    # Çoklu Oynatıcı (Multi-Instance) Desteği: Port üzerinden index hesapla
+    try:
+        port_num = int(port)
+        index = (port_num - 5555) // 2
+    except:
+        index = 0
+        
+    beklenen_baslik = "LDPlayer" if index <= 0 else f"LDPlayer-{index}"
+    
+    hwnds = []
+    def callback(hwnd, param):
+        cls = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, cls, 256)
+        if 'LDPlayerMainFrame' in cls.value:
+            # EĞER çoklu cihaz varsa, başlığa göre filtrele (isim değiştirilmediği varsayımıyla)
+            title = ctypes.create_unicode_buffer(256)
+            user32.GetWindowTextW(hwnd, title, 256)
+            # Tam eşleşme: "LDPlayer" başlığı "LDPlayer-1" ile, "LDPlayer-1" de "LDPlayer-10" ile karışmasın
+            baslik = title.value
+            eslesiyor = baslik == beklenen_baslik or (
+                baslik.startswith(beklenen_baslik)
+                and baslik[len(beklenen_baslik)] not in "-0123456789"
+            )
+            if eslesiyor or not baslik:
+                # LDPlayer genelde tam bu isimleri verir
+                hwnds.append(hwnd)
+        return True
+    user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int))(callback), 0)
+    
+    if not hwnds:
+        return None
+    
+    main_hwnd = hwnds[0]
+    render_hwnds = []
+    def child_callback(hwnd, param):
+        cls = ctypes.create_unicode_buffer(256)
+        user32.GetClassNameW(hwnd, cls, 256)
+        if 'RenderWindow' in cls.value:
+            render_hwnds.append(hwnd)
+        return True
+    user32.EnumChildWindows(main_hwnd, ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int))(child_callback), 0)
+    
+    if render_hwnds:
+        return render_hwnds[0]
+    return None
+
+
 class EkranOkuyucu:
     """
     Her port için ayrı ekran görüntüsü tutan ve binary pipes ile 
@@ -87,7 +138,7 @@ class EkranOkuyucu:
         """Anti-Cheat: Eski ghost dosyalarını ve /data/local/tmp/ kalıntılarını temizler."""
         try:
             temizle_cmd = [
-                self.adb_yolu, "-s", f"127.0.0.1:{self.port}", "shell",
+                self.adb_yolu, "-s", __import__("core.adb_client", fromlist=["adb_seri"]).adb_seri(self.port, self.adb_yolu), "shell",
                 "rm -f /data/local/tmp/sys_update 2>/dev/null"
             ]
             subprocess.run(temizle_cmd, capture_output=True, timeout=3)
@@ -132,53 +183,7 @@ class EkranOkuyucu:
 
     def _get_render_hwnd(self):
         """LDPlayer'ın oyun penceresini (RenderWindow) Windows API üzerinden bulur."""
-        user32 = ctypes.windll.user32
-        
-        # Çoklu Oynatıcı (Multi-Instance) Desteği: Port üzerinden index hesapla
-        try:
-            port_num = int(self.port)
-            index = (port_num - 5555) // 2
-        except:
-            index = 0
-            
-        beklenen_baslik = "LDPlayer" if index <= 0 else f"LDPlayer-{index}"
-        
-        hwnds = []
-        def callback(hwnd, param):
-            cls = ctypes.create_unicode_buffer(256)
-            user32.GetClassNameW(hwnd, cls, 256)
-            if 'LDPlayerMainFrame' in cls.value:
-                # EĞER çoklu cihaz varsa, başlığa göre filtrele (isim değiştirilmediği varsayımıyla)
-                title = ctypes.create_unicode_buffer(256)
-                user32.GetWindowTextW(hwnd, title, 256)
-                # Tam eşleşme: "LDPlayer" başlığı "LDPlayer-1" ile, "LDPlayer-1" de "LDPlayer-10" ile karışmasın
-                baslik = title.value
-                eslesiyor = baslik == beklenen_baslik or (
-                    baslik.startswith(beklenen_baslik)
-                    and baslik[len(beklenen_baslik)] not in "-0123456789"
-                )
-                if eslesiyor or not baslik:
-                    # LDPlayer genelde tam bu isimleri verir
-                    hwnds.append(hwnd)
-            return True
-        user32.EnumWindows(ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int))(callback), 0)
-        
-        if not hwnds:
-            return None
-        
-        main_hwnd = hwnds[0]
-        render_hwnds = []
-        def child_callback(hwnd, param):
-            cls = ctypes.create_unicode_buffer(256)
-            user32.GetClassNameW(hwnd, cls, 256)
-            if 'RenderWindow' in cls.value:
-                render_hwnds.append(hwnd)
-            return True
-        user32.EnumChildWindows(main_hwnd, ctypes.WINFUNCTYPE(ctypes.c_bool, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int))(child_callback), 0)
-        
-        if render_hwnds:
-            return render_hwnds[0]
-        return None
+        return render_penceresi_bul(self.port)
 
     # Donmuş görüntü koruması: bilgisayar kilitliyken / ekran kapalıyken Windows LDPlayer penceresini
     # çizmez ve PrintWindow hep son çizilen kareyi döndürür. Bot o eski kareye göre dokunursa yanlış yerlere

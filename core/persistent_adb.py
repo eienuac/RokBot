@@ -32,7 +32,8 @@ class PersistentADB:
     def __init__(self, adb_yolu, port):
         self.adb_yolu = adb_yolu
         self.port = str(port)
-        self.device_id = f"127.0.0.1:{self.port}"
+        from core.adb_client import adb_seri
+        self.device_id = adb_seri(self.port, adb_yolu)
         self.process = None
         self._lock = threading.RLock()
         self._son_komut_zamani = 0

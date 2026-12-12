@@ -24,6 +24,19 @@ class InputManager:
     def __init__(self, adb_yolu, port, device_node=None, persistent_shell=None):
         self.adb_yolu = adb_yolu
         self.port = port
+        from core.adb_client import adb_seri
+        self.seri = adb_seri(port, adb_yolu)
+        # Fare kipi: dokunuşlar LDPlayer penceresine fare olayı olarak gönderilir (gerçek kullanıcı gibi):
+        # Android'e LDPlayer'ın kendi fare dokunuşu olarak ulaşır (takip numarası LDPlayer'ın kendi sayacından),
+        # oyun sırasında adb hiç kullanılmaz. Pencere bulunamazsa olaylar adb ile dokunma cihazına yazılır.
+        self.fare = None
+        try:
+            from core.fare import FareGirdisi
+            self.fare = FareGirdisi(port)
+        except Exception as e:
+            log_yaz(f"Fare girdisi kurulamadı, adb dokunması kullanılacak: {e}", "UYARI", etiket=port)
+        # LDPlayer fare dokunuşunda PRESSURE=1 yazar (çekirdek aynı değeri tekrarlamaz; getevent, 2026-12-12)
+        self.basinc_gonder = True
         self.persistent_shell = persistent_shell
         self.device_node = device_node
         self.max_x = 1919
@@ -38,7 +51,7 @@ class InputManager:
         if not self.device_node:
             self.device_node = self._detect_touch_device()
 
-        if InputManager._global_tracking_id == 0:
+        if InputManager._global_tracking_id == 0 and not self.fare_kipi:
             InputManager._global_tracking_id = self._tracking_id_baslangici()
 
         # Ham yazım: kabuk 64 bit ise input_event 24 bayt (timeval 2x8), 32 bit ise 16 bayt
@@ -48,7 +61,7 @@ class InputManager:
         if self.persistent_shell and self.protocol == "MT" and self.has_mt_tracking:
             try:
                 cikti = subprocess.run(
-                    [self.adb_yolu, "-s", f"127.0.0.1:{self.port}", "shell", "od -An -tx1 -N5 /system/bin/sh"],
+                    [self.adb_yolu, "-s", self.seri, "shell", "od -An -tx1 -N5 /system/bin/sh"],
                     capture_output=True, text=True, timeout=5,
                     creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.split()
                 if cikti[:4] == ["7f", "45", "4c", "46"]:
@@ -94,7 +107,7 @@ class InputManager:
     def _acilis_zamani(self):
         """Emülatörün açılış zamanı (/proc/stat btime): yeniden başladı mı anlamak için."""
         try:
-            cikti = subprocess.run([self.adb_yolu, "-s", f"127.0.0.1:{self.port}", "shell", "grep btime /proc/stat"],
+            cikti = subprocess.run([self.adb_yolu, "-s", self.seri, "shell", "grep btime /proc/stat"],
                                    capture_output=True, text=True, timeout=5,
                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).stdout.split()
             return int(cikti[1]) if len(cikti) >= 2 else None
@@ -164,7 +177,7 @@ class InputManager:
         # Cache yoksa veya boşsa, getevent çalıştır ve cache'le
         if not sonuc:
             try:
-                komut = f'"{self.adb_yolu}" -s 127.0.0.1:{self.port} shell "getevent -p"'
+                komut = f'"{self.adb_yolu}" -s {self.seri} shell "getevent -p"'
                 sonuc = subprocess.run(komut, shell=True, capture_output=True, text=True).stdout
                 # Cache'e kaydet
                 if sonuc.strip():
@@ -281,13 +294,16 @@ class InputManager:
         if self.persistent_shell:
             self.persistent_shell.send_command(komut)
         else:
-            subprocess.run([self.adb_yolu, "-s", f"127.0.0.1:{self.port}", "shell", komut], capture_output=True)
+            subprocess.run([self.adb_yolu, "-s", self.seri, "shell", komut], capture_output=True)
 
     def _oynat(self, plan):
         """plan: [(bu kareden önce beklenecek sn, olaylar), ...]
         Cihazda bekleme varsa bütün hareket tek satırda gider, kare zamanlaması cihazda tutulur
         (ADB yolundaki gecikme kareleri birbirine yaklaştıramaz); yoksa bilgisayar tarafında zamanlanır.
         İki durumda da hareket bitene kadar dönülmez."""
+        if self.fare_kipi and not any(t == 3 and c == 47 for _, olaylar in plan for t, c, _v in olaylar):
+            self.fare.oynat(plan, self.max_x, self.max_y)
+            return
         toplam = sum(bekle for bekle, _ in plan)
         if self.ham_yazim and self.bekleme_cihazi:
             parcalar = []
@@ -303,6 +319,10 @@ class InputManager:
         for bekle, olaylar in plan:
             self._bekle_kesin(bekle)
             self._kare(olaylar)
+
+    @property
+    def fare_kipi(self):
+        return bool(self.fare and self.fare.hazir())
 
     @staticmethod
     def _bekle_kesin(saniye):
@@ -326,7 +346,7 @@ class InputManager:
         if self.protocol == "MT":
             # LDPlayer sırası: TRACKING_ID, BTN_TOUCH, PRESSURE, X, Y
             olaylar = [(3, 57, tid), (1, self.btn_code, 1)]
-            if self.max_basinc:
+            if self.basinc_gonder:
                 olaylar.append((3, 58, 1))
             return olaylar + [(3, 53, ax), (3, 54, ay)]
         return [(3, 0, ax), (3, 1, ay), (1, self.btn_code, 1)]
@@ -413,7 +433,7 @@ class InputManager:
                 p1 = (p1[0] + random.gauss(0, 0.4), p1[1] + random.gauss(0, 0.4))
             return self._coord_to_abs(*p0), self._coord_to_abs(*p1)
 
-        basinc = [(3, 58, 1)] if self.max_basinc else []
+        basinc = [(3, 58, 1)] if self.basinc_gonder else []
         (a0, b0), (a1, b1) = parmaklar(0.0, titreme=False)
         plan = [(0.0, [(3, 47, 0), (3, 57, self._next_tracking_id()), (1, self.btn_code, 1)] + basinc +
                  [(3, 53, a0), (3, 54, b0)])]
