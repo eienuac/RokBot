@@ -33,6 +33,8 @@ GZ = "gezinme/"
 # Komutan listesi (sol sütun) portreleri
 KOMUTAN_KUTULARI = [(110, 300), (293, 300), (110, 510), (293, 510), (110, 715), (293, 715)]
 TOPLAMA_HEDEF_SEVIYE = 27
+# Toplama komutanı olmasa da becerisine evrensel heykel harcanacak komutanlar (OCR adı, sade)
+EVRENSEL_KOMUTANLAR = ("suntzu", "suntz", "untzu")
 # Yetenek ağacı (açılıştaki konum): Toplama dalının giriş düğümünden "Toplama Ustalığı" düğümlerine
 # (Altın, Yiyecek, Taş, Odun) giden yol. Her düğüm dolana / puan bitene kadar YÜKSELT'e basılır.
 TOPLAMA_YETENEK_YOLU = [(692, 725), (450, 597), (280, 480), (677, 993), (508, 960), (380, 740),
@@ -220,6 +222,18 @@ class Gelisim:
         """Ayrıntı panelindeki komutan adının küçük gri görüntüsü (aynı komutanı ikinci kez işlememek için)."""
         g = cv2.cvtColor(img[160:215, 1290:1700], cv2.COLOR_BGR2GRAY)
         return cv2.resize(g, (64, 10)).astype(int)
+
+    def _komutan_adi(self, img):
+        """Ayrıntı panelindeki komutan adı (OCR, sadeleştirilmiş: küçük harf, Türkçe harfsiz, boşluksuz)."""
+        try:
+            from utils.toplama_raporu import _ocr, _sade
+            g = cv2.cvtColor(img[160:215, 1290:1700], cv2.COLOR_BGR2GRAY)
+            _, bw = cv2.threshold(g, 0, 255, cv2.THRESH_BINARY + cv2.THRESH_OTSU)
+            if (bw > 0).mean() < 0.5:  # açık yazı koyu zeminde: siyah yazı beyaz zemine çevir
+                bw = 255 - bw
+            return re.sub(r"[^a-z]", "", _sade(_ocr(bw, "--psm 7", lang="tur", olcek=2)))
+        except Exception:
+            return ""
 
     def _seviye_oku(self):
         """Ayrıntı ekranındaki 'Seviye a/b' (b: yıldıza bağlı sınır). Dönüş: (a, b) ya da None."""
@@ -482,9 +496,15 @@ class Gelisim:
                 self._bas(random.uniform(800, 1100), random.uniform(160, 260), 60, 40)
                 rastgele_bekle(1.2, 2.0)
             yukseltildi = True
-        geri = self._bul("geri_butonu.png", 0.8)
-        if geri:
-            self._bas(geri["x"], geri["y"], 40, 40)
+        # Beceri ekranından çık (yükseltme animasyonu geri düğmesini bir süre örtebiliyor: birkaç kez dene)
+        for _ in range(3):
+            if not (self._bul(G + "beceri_yukselt_butonu.png", 0.85) or self._bul(G + "beceri_heykel_cubugu.png", 0.6)):
+                break
+            geri = self._bul("geri_butonu.png", 0.8)
+            if geri:
+                self._bas(geri["x"], geri["y"], 40, 40)
+            else:
+                self._bas(random.uniform(800, 1100), random.uniform(160, 260), 60, 40)
             rastgele_bekle(1.2, 2.0)
         return yukseltildi
 
@@ -522,6 +542,22 @@ class Gelisim:
                 # Sahip olunan komutanın ayrıntısında BECERİLER düğmesi olur (alınmamışta ÇAĞIR)
                 if toplamaci and self._bul(G + "beceriler_butonu.png", 0.8):
                     self.toplama_komutani_goruldu = True
+                # Sun Tzu: becerileri mor (destansı) evrensel heykellerle de yükseltilir (kullanıcı isteği, 2026-12-13)
+                if not toplamaci and any(a in self._komutan_adi(img) for a in EVRENSEL_KOMUTANLAR):
+                    self._bak(1, 3)
+                    if hepsi:
+                        n = self._seviye_atla(random.randint(1, 4))
+                        if n < 0:
+                            return seviye, beceri
+                        seviye += n
+                    for _ in range(4):
+                        if not self._beceri_yukselt(evrensel=True):
+                            break
+                        beceri += 1
+                    if not self._bul(GZ + "komutan_baslik.png", 0.75):
+                        self._sehre_don()
+                        return seviye, beceri
+                    continue
                 if not toplamaci and not hepsi:
                     continue
                 self._bak(1, 4)
