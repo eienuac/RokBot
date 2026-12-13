@@ -131,19 +131,6 @@ class EkranOkuyucu:
         # Anti-Cheat: screencap dosya yolu (Android'e özgü, şüpheli olmayan isim)
         # /sdcard/ altında cache ismiyle — /data/local/tmp/ KULLANILMIYOR
         self._screencap_dosya = f"/sdcard/Android/.cache_{self.port}.png"
-        # İlk başlangıçta eski ghost dosyalarını temizle
-        self._eski_izleri_temizle()
-
-    def _eski_izleri_temizle(self):
-        """Anti-Cheat: Eski ghost dosyalarını ve /data/local/tmp/ kalıntılarını temizler."""
-        try:
-            temizle_cmd = [
-                self.adb_yolu, "-s", __import__("core.adb_client", fromlist=["adb_seri"]).adb_seri(self.port, self.adb_yolu), "shell",
-                "rm -f /data/local/tmp/sys_update 2>/dev/null"
-            ]
-            subprocess.run(temizle_cmd, capture_output=True, timeout=3)
-        except:
-            pass
 
     def _screencap_limit_kontrol(self):
         """Anti-Cheat: Saatlik screencap limitini kontrol eder."""

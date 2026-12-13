@@ -51,13 +51,23 @@ class InputManager:
         if not self.device_node:
             self.device_node = self._detect_touch_device()
 
-        if InputManager._global_tracking_id == 0 and not self.fare_kipi:
-            InputManager._global_tracking_id = self._tracking_id_baslangici()
-
-        # Ham yazım: kabuk 64 bit ise input_event 24 bayt (timeval 2x8), 32 bit ise 16 bayt
+        # Ham olay yazımı (adb yolu) için hazırlık Android içinde kabuk komutu çalıştırır: fare kipinde açılışta
+        # yapılmaz, yalnızca fare yolu kullanılamadığında ilk dokunuşta yapılır (oyun sırasında adb izi kalmasın).
         self.ham_yazim = False
         self.bekleme_cihazi = None
         self._olay_bicimi = "<qqHHi"
+        self._adb_hazir = False
+        if not self.fare_kipi:
+            self._adb_yolunu_hazirla()
+
+    def _adb_yolunu_hazirla(self):
+        """adb ile dokunma için takip numarası ve ham yazım hazırlığı (bir kez)."""
+        if self._adb_hazir:
+            return
+        self._adb_hazir = True
+        if InputManager._global_tracking_id == 0:
+            InputManager._global_tracking_id = self._tracking_id_baslangici()
+        # Ham yazım: kabuk 64 bit ise input_event 24 bayt (timeval 2x8), 32 bit ise 16 bayt
         if self.persistent_shell and self.protocol == "MT" and self.has_mt_tracking:
             try:
                 cikti = subprocess.run(
@@ -288,6 +298,7 @@ class InputManager:
 
     def _kare(self, olaylar):
         """Bir kareyi (olaylar + SYN_REPORT) tek seferde cihaza yazar."""
+        self._adb_yolunu_hazirla()
         if self.ham_yazim and self.persistent_shell.ham_yaz(self._kare_bayt(olaylar)):
             return
         komut = " ; ".join(f"sendevent {self.device_node} {t} {c} {v}" for t, c, v in list(olaylar) + [(0, 0, 0)])
@@ -304,6 +315,7 @@ class InputManager:
         if self.fare_kipi and not any(t == 3 and c == 47 for _, olaylar in plan for t, c, _v in olaylar):
             self.fare.oynat(plan, self.max_x, self.max_y)
             return
+        self._adb_yolunu_hazirla()
         toplam = sum(bekle for bekle, _ in plan)
         if self.ham_yazim and self.bekleme_cihazi:
             parcalar = []
