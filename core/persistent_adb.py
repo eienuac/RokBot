@@ -32,8 +32,7 @@ class PersistentADB:
     def __init__(self, adb_yolu, port):
         self.adb_yolu = adb_yolu
         self.port = str(port)
-        from core.adb_client import adb_seri
-        self.device_id = adb_seri(self.port, adb_yolu)
+        self._device_id = None  # adb adı ilk kabuk açılışında öğrenilir
         self.process = None
         self._lock = threading.RLock()
         self._son_komut_zamani = 0
@@ -44,6 +43,13 @@ class PersistentADB:
         self._saat_baslangici = time.time()
         self.ham_cihaz = None  # ham olay yazılacak dokunma cihazı (/dev/input/eventX)
         self.bekleme_cihazi = None  # w() beklemesi için hiç olay üretmeyen giriş cihazı (uyku düğmesi)
+
+    @property
+    def device_id(self):
+        if self._device_id is None:
+            from core.adb_client import adb_seri
+            self._device_id = adb_seri(self.port, self.adb_yolu)
+        return self._device_id
 
     def _baslat(self):
         """Kabuğu ihtiyaç anında başlatır."""

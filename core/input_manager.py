@@ -24,11 +24,11 @@ class InputManager:
     def __init__(self, adb_yolu, port, device_node=None, persistent_shell=None):
         self.adb_yolu = adb_yolu
         self.port = port
-        from core.adb_client import adb_seri
-        self.seri = adb_seri(port, adb_yolu)
+        self._seri = None  # adb adı yalnızca adb gerçekten kullanılacaksa öğrenilir (fare kipinde hiç)
         # Fare kipi: dokunuşlar LDPlayer penceresine fare olayı olarak gönderilir (gerçek kullanıcı gibi):
-        # Android'e LDPlayer'ın kendi fare dokunuşu olarak ulaşır (takip numarası LDPlayer'ın kendi sayacından),
-        # oyun sırasında adb hiç kullanılmaz. Pencere bulunamazsa olaylar adb ile dokunma cihazına yazılır.
+        # Android'e LDPlayer'ın kendi fare dokunuşu olarak ulaşır (takip numarası LDPlayer'ın kendi sayacından).
+        # Fare kurulduysa adb HİÇ kullanılmaz: pencere küçültülmüş ya da bulunamıyorsa dokunuş için beklenir,
+        # adb'ye dönülmez (LDPlayer'da ADB hata ayıklama kapalıyken de çalışır).
         self.fare = None
         try:
             from core.fare import FareGirdisi
@@ -57,11 +57,42 @@ class InputManager:
         self.bekleme_cihazi = None
         self._olay_bicimi = "<qqHHi"
         self._adb_hazir = False
-        if not self.fare_kipi:
+        self._fare_bekleme_log = 0
+        if not self.adbsiz:
             self._adb_yolunu_hazirla()
+
+    @property
+    def seri(self):
+        if self._seri is None:
+            from core.adb_client import adb_seri
+            self._seri = adb_seri(self.port, self.adb_yolu)
+        return self._seri
+
+    @property
+    def adbsiz(self):
+        """Fare girdisi kurulu: dokunma, açma/kapama ve ekran işleri adb'siz yapılır, adb'ye asla dönülmez."""
+        return self.fare is not None
+
+    def fare_bekle(self, en_cok_sn=300):
+        """LDPlayer penceresi küçültülmüş ya da (yeniden açılırken) bulunamıyorsa hazır olana kadar bekler.
+        Dönüş: pencere hazır mı. Süre dolarsa False (çağıran dokunuşu atlar; adb kullanılmaz)."""
+        if self.fare is None:
+            return False
+        bitis = time.time() + en_cok_sn
+        while not self.fare.hazir():
+            if time.time() - self._fare_bekleme_log > 60:
+                log_yaz("LDPlayer penceresi küçültülmüş ya da bulunamıyor: dokunuş için bekleniyor (adb kullanılmıyor).",
+                        "UYARI", etiket=self.port)
+                self._fare_bekleme_log = time.time()
+            if time.time() >= bitis:
+                return False
+            time.sleep(random.uniform(1.5, 3.0))
+        return True
 
     def _adb_yolunu_hazirla(self):
         """adb ile dokunma için takip numarası ve ham yazım hazırlığı (bir kez)."""
+        if self.adbsiz:
+            raise RuntimeError("Fare kipinde adb dokunması kullanılmaz.")
         if self._adb_hazir:
             return
         self._adb_hazir = True
@@ -184,7 +215,9 @@ class InputManager:
             except:
                 sonuc = None
 
-        # Cache yoksa veya boşsa, getevent çalıştır ve cache'le
+        # Cache yoksa veya boşsa, getevent çalıştır ve cache'le (fare kipinde adb yok: varsayılan eksenler)
+        if not sonuc and self.fare is not None:
+            return None
         if not sonuc:
             try:
                 komut = f'"{self.adb_yolu}" -s {self.seri} shell "getevent -p"'
@@ -312,7 +345,13 @@ class InputManager:
         Cihazda bekleme varsa bütün hareket tek satırda gider, kare zamanlaması cihazda tutulur
         (ADB yolundaki gecikme kareleri birbirine yaklaştıramaz); yoksa bilgisayar tarafında zamanlanır.
         İki durumda da hareket bitene kadar dönülmez."""
-        if self.fare_kipi and not any(t == 3 and c == 47 for _, olaylar in plan for t, c, _v in olaylar):
+        if self.adbsiz:
+            if any(t == 3 and c == 47 for _, olaylar in plan for t, c, _v in olaylar):
+                log_yaz("Çok parmaklı hareket fare kipinde yapılamaz, atlandı.", "GİZLİ", etiket=self.port)
+                return
+            if not self.fare_bekle():
+                log_yaz("LDPlayer penceresi hazır olmadı, dokunuş atlandı.", "UYARI", etiket=self.port)
+                return
             self.fare.oynat(plan, self.max_x, self.max_y)
             return
         self._adb_yolunu_hazirla()

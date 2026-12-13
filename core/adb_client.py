@@ -51,8 +51,7 @@ class EmulatorBaglantisi:
         self.port = str(port)
         # LDPlayer'ın kendi ADB'sinin tam yolu
         self.adb_yolu = ADB_YOLU
-        self.seri = adb_seri(self.port, self.adb_yolu)
-        log_yaz(f"ADB: {self.seri} bağlantısı kullanılıyor.", "BAĞLANTI", etiket=self.port)
+        self._seri = None  # adb adı yalnızca adb gerçekten kullanılacaksa öğrenilir (fare kipinde hiç)
 
         # Anti-Cheat: Lazy Shell — sadece komut anında açılır, 5sn boşta kalınca otomatik kapanır
         from core.persistent_adb import PersistentADB
@@ -70,8 +69,17 @@ class EmulatorBaglantisi:
 
     OYUN_PAKETI = "com.lilithgame.roc.gp"
 
+    @property
+    def seri(self):
+        if self._seri is None:
+            self._seri = adb_seri(self.port, self.adb_yolu)
+            log_yaz(f"ADB: {self._seri} bağlantısı kullanılıyor.", "BAĞLANTI", etiket=self.port)
+        return self._seri
+
     def adb_kabuk(self, komut, zaman_asimi=15):
-        """Emülatörde tek seferlik shell komutu çalıştırır, çıktısını döner."""
+        """Emülatörde tek seferlik shell komutu çalıştırır, çıktısını döner. Fare kipinde hiç kullanılmaz."""
+        if self.input_manager.adbsiz:
+            raise RuntimeError(f"Fare kipinde adb kullanılmaz: {komut.split()[0]}")
         sonuc = subprocess.run([self.adb_yolu, "-s", self.seri, "shell", komut],
                                capture_output=True, text=True, timeout=zaman_asimi,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -85,8 +93,12 @@ class EmulatorBaglantisi:
     SON_UYG_TEMIZLE = "gezinme/son_uyg_tumunu_temizle.png"
 
     def _ekrandan(self):
-        """Fare kipinde ekran okuyucu bağlıysa onu döner: oyun açma/kapama adb'siz, ekrana bakılarak yapılır."""
-        return self.goz if (self.goz is not None and self.input_manager.fare_kipi) else None
+        """Fare kipinde ekran okuyucu bağlıysa onu döner: oyun açma/kapama adb'siz, ekrana bakılarak yapılır.
+        Pencere küçültülmüşse önce hazır olması beklenir (ekran görüntüsü de, kısayol tuşu da pencereye bağlı)."""
+        if self.goz is None or not self.input_manager.adbsiz:
+            return None
+        self.input_manager.fare_bekle()
+        return self.goz
 
     def _ld_tus(self, ad):
         """LDPlayer kısayolunu (homeKey, appSwitchKey) pencereye tuş olarak gönderir: gerçek kullanıcı gibi."""
@@ -334,7 +346,7 @@ class EmulatorBaglantisi:
         araliklar: önceki hareketin (kisa, uzun) parmak aralıkları; oran<1 ile geri dönüş o yolun bir kısmı kadar olur.
         RoK'ta şehrin varsayılan görünümü en uzak hal (fazla uzaklaştırınca haritaya geçer), haritada kendi şehrinin
         üstünde yakınlaştırınca şehre girer: geri dönüşler bu yüzden kısmi yapılır. Dönüş: (kisa, uzun) ya da None."""
-        if self.input_manager.fare_kipi:
+        if self.input_manager.adbsiz:
             # Fareyle oynayan LDPlayer kullanıcısı iki parmak dokunuşu üretemez (tekerlek de imlecin altına dokunuyor)
             return None
         cx, cy = merkez or (random.gauss(960, 120), random.gauss(560, 80))
