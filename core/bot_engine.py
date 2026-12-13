@@ -237,13 +237,26 @@ class BotMotoru:
         son = self.karakter_ayarlarini_yukle(karakter).get("rapor_son_okuma", 0)
         if time.time() - son < aralik_sn:
             return
+        durum = self.karakter_ayarlarini_yukle(karakter)
+        # Günde 1-2 kez SİSTEM postalarında oyunun uyarısı (üçüncü taraf yazılım / ceza) aranır
+        sistem_zamani = time.time() >= durum.get("sistem_uyari_sonraki", 0)
+        uyarilar = [] if sistem_zamani else None
         try:
             from utils.toplama_raporu import raporlari_oku
-            sonuc = raporlari_oku(self.goz, self.eller, self.log, self.port, karakter)
+            sonuc = raporlari_oku(self.goz, self.eller, self.log, self.port, karakter, sistem_uyarilari=uyarilar)
             if sonuc is not None:
                 self._karakter_ayari_yaz("rapor_son_okuma", time.time())
+                if sistem_zamani:
+                    self._karakter_ayari_yaz("sistem_uyari_sonraki", time.time() + random.uniform(10, 18) * 3600)
         except Exception as e:
             self.log(f"Toplama raporu okunurken hata: {e}", "HATA")
+        if uyarilar:
+            from utils.sistem_uyarisi import yeni_uyarilar
+            yeniler, liste = yeni_uyarilar(uyarilar, durum.get("sistem_uyarilari_bildirilen"))
+            self._karakter_ayari_yaz("sistem_uyarilari_bildirilen", liste)
+            for u in yeniler:
+                yas = "" if u["yas_saat"] is None else f" ({int(u['yas_saat'])} saat önce)"
+                self.log(f"🚨 SİSTEM UYARISI ({karakter}): {u['baslik']} — {u['alt']}{yas}", "UYARI")
         self.kurtarma_kontrolu()
 
     def _unutkanlik(self, sonraki, is_adi):

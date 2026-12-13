@@ -297,6 +297,8 @@ def main():
         if not m:
             continue
         tur, mesaj = m.group(2), m.group(3)
+        if "SİSTEM UYARISI" in mesaj:
+            sorun("Oyundan sistem uyarısı (posta)", mesaj, list(son))
         # GİZLİ satırlar (örn. uykuya geçerken "Persistent Shell kapatıldı") uyku bilgisini bozmasın
         # Mola mesajının hemen ardından gelen "💤 Mola zamanı, ... ara veriliyor" ya da gece yarısı profil satırı da mola süresini sıfırlamasın
         if tur != "GİZLİ" and not (uykuda and MOLAYI_BOZMAZ.search(mesaj)):

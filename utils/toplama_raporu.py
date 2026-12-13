@@ -148,9 +148,10 @@ def kayitlari_yaz(port, karakter, kayitlar):
             w.writerow({"karakter": karakter, "okunma": okunma, **k})
 
 
-def raporlari_oku(goz, eller, log, port, karakter, max_kaydirma=12):
+def raporlari_oku(goz, eller, log, port, karakter, max_kaydirma=12, sistem_uyarilari=None):
     """
     Posta > RAPOR > Toplama Raporu'nu açar, yeni kayıtları okuyup CSV'ye ekler, postayı kapatır.
+    sistem_uyarilari bir liste verilirse önce SİSTEM sekmesindeki uyarı benzeri postalar taranıp ona eklenir.
     Dönüş: eklenen kayıt sayısı (açılamadıysa None).
     """
     from utils.navigation import kapatma_butonu_bul
@@ -176,6 +177,12 @@ def raporlari_oku(goz, eller, log, port, karakter, max_kaydirma=12):
     rastgele_bekle(2.5, 3.0)
 
     try:
+        if sistem_uyarilari is not None:
+            try:
+                from utils.sistem_uyarisi import sistem_postalarini_tara
+                sistem_uyarilari.extend(sistem_postalarini_tara(goz, eller, log))
+            except Exception as e:
+                log(f"Sistem postaları taranamadı: {e}", "UYARI")
         # RAPOR sekmesi
         eller.insansi_tikla(merkez_x=385, merkez_y=63, genislik=80, yukseklik=25)
         rastgele_bekle(1.5, 2.0)
