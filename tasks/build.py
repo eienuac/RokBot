@@ -452,7 +452,15 @@ class BinaGorevi:
         # Öncelik 5: CH + 3 Gereksinimleri (Daha ileri gelecek planlama)
         kuyruk_ch_3 = self.yukseltme_kuyrugu_olustur(hedef_ch=ch_seviye + 3)
 
+        # Önce Belediye Binası doğrudan denenir: gereksinim tablosu oyunla her zaman uyuşmuyor (ör. CH 11 için
+        # tablo Kışla 10 istiyordu, oyun istemedi). Oyun mavi Yükselt düğmesini gösterirse yükseltilir,
+        # göstermezse ("gereksinim karşılanmamış") tablodaki zincire geçilir.
+        ch_dogrudan = []
+        if ch_seviye < 25 and kuyruk_ch_1 != [("Belediye_Binasi", ch_seviye + 1, ch_seviye)]:
+            ch_dogrudan = [("Belediye_Binasi", ch_seviye + 1)]
+
         tum_kuyruklar = [
+            ("Belediye Binası (doğrudan)", ch_dogrudan),
             ("CH+1 Gereksinimleri", kuyruk_ch_1),
             ("Akademi (Yedek)", akademi_hedef),
             ("İttifak Merkezi (Yedek)", ittifak_hedef),
