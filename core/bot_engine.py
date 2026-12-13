@@ -348,6 +348,13 @@ class BotMotoru:
             if self.goz.sehirde_miyim():
                 self.log("Kurtarma Protokolü: Oyun açıldı, şehir yüklendi.", "BAŞARILI")
                 return True
+            # Simgeden açınca LDPlayer kendi "Top-Up" reklamını gösterir: yalnızca sağ üstteki X'e basılır
+            if self.goz.ekranda_resim_bul("gezinme/ld_topup_baslik.png", threshold=0.85, force=True):
+                carpi = self.goz.ekranda_resim_bul("gezinme/ld_topup_kapat.png", threshold=0.85, force=True)
+                if carpi and carpi["x"] > 1300 and carpi["y"] < 300:
+                    time.sleep(log_normal_suresi(0.8, 2.5))
+                    self.eller.insansi_tikla(carpi["x"], carpi["y"], genislik=20, yukseklik=20)
+                continue
             devam = self.goz.ekranda_resim_bul("danisman_devam_ok.png", threshold=0.9, force=True)
             if devam:
                 self.eller.insansi_tikla(merkez_x=devam["x"], merkez_y=devam["y"], genislik=20, yukseklik=20)

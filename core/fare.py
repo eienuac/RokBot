@@ -16,6 +16,8 @@ from ctypes import wintypes
 
 from utils.logger import log_yaz
 
+WM_KEYDOWN = 0x0100
+WM_KEYUP = 0x0101
 WM_MOUSEMOVE = 0x0200
 WM_LBUTTONDOWN = 0x0201
 WM_LBUTTONUP = 0x0202
@@ -26,6 +28,29 @@ _user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, 
 _user32.IsWindow.argtypes = [wintypes.HWND]
 _user32.IsIconic.argtypes = [wintypes.HWND]
 _user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+
+LDPLAYER_KLASORU = r"C:\LDPlayer\LDPlayer9"
+# LDPlayer'ın varsayılan kısayolları (F1 ana ekran, F2 son uygulamalar); kullanıcı değiştirdiyse ayardan okunur.
+# Esc gönderilmez: LDPlayer'da Esc tam ekrandan çıkarır.
+VARSAYILAN_KISAYOLLAR = {"homeKey": 0x70, "appSwitchKey": 0x71}
+
+
+def ld_kisayolu(port, ad):
+    """LDPlayer'ın bu emülatör için ayarlı kısayol tuşu (sanal tuş kodu). Değiştirici tuşlu (Ctrl+...) ise None."""
+    import json
+    import os
+    try:
+        index = max(0, (int(port) - 5555) // 2)
+    except ValueError:
+        index = 0
+    try:
+        with open(os.path.join(LDPLAYER_KLASORU, "vms", "config", f"leidian{index}.config"), encoding="utf-8") as f:
+            ayar = json.load(f).get(f"hotkeySettings.{ad}")
+        if ayar:
+            return ayar.get("key") if not ayar.get("modifiers") and ayar.get("key") else None
+    except Exception:
+        pass
+    return VARSAYILAN_KISAYOLLAR.get(ad)
 
 
 def _bekle_kesin(saniye):
@@ -65,6 +90,15 @@ class FareGirdisi:
 
     def _gonder(self, mesaj, wparam, x, y):
         _user32.PostMessageW(self.hwnd, mesaj, wparam, (int(y) << 16) | (int(x) & 0xFFFF))
+
+    def tus(self, vk):
+        """Pencereye bir tuşa basılıp bırakılmış gibi klavye olayı gönderir (LDPlayer kısayolları için).
+        Gerçek imleç ve odak değişmez."""
+        import random
+        tara = _user32.MapVirtualKeyW(vk, 0)
+        _user32.PostMessageW(self.hwnd, WM_KEYDOWN, vk, 1 | (tara << 16))
+        time.sleep(random.uniform(0.06, 0.14))
+        _user32.PostMessageW(self.hwnd, WM_KEYUP, vk, 1 | (tara << 16) | (0xC0 << 24))
 
     def oynat(self, plan, max_x=1919, max_y=1079):
         """Dokunma planını fare olaylarıyla oynatır; hareket bitene kadar döner."""

@@ -77,9 +77,42 @@ class EmulatorBaglantisi:
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         return sonuc.stdout or ""
 
+    # LDPlayer ana ekranı ve son uygulamalar ekranı (adb'siz "oyun önde mi" ve aç/kapat için)
+    ANA_EKRAN = "gezinme/ana_ekran_arama.png"
+    ANA_EKRAN_SIMGE = "gezinme/ana_ekran_rok_simgesi.png"
+    SON_UYG_BASLIK = "gezinme/son_uyg_rok_baslik.png"
+    SON_UYG_KAPAT = "gezinme/son_uyg_kapat.png"
+    SON_UYG_TEMIZLE = "gezinme/son_uyg_tumunu_temizle.png"
+
+    def _ekrandan(self):
+        """Fare kipinde ekran okuyucu bağlıysa onu döner: oyun açma/kapama adb'siz, ekrana bakılarak yapılır."""
+        return self.goz if (self.goz is not None and self.input_manager.fare_kipi) else None
+
+    def _ld_tus(self, ad):
+        """LDPlayer kısayolunu (homeKey, appSwitchKey) pencereye tuş olarak gönderir: gerçek kullanıcı gibi."""
+        from core.fare import ld_kisayolu
+        vk = ld_kisayolu(self.port, ad)
+        if not vk:
+            return False
+        time.sleep(log_normal_suresi(0.2, 0.7))
+        self.input_manager.fare.tus(vk)
+        return True
+
+    def _ld_ekraninda(self, ad, esik=0.85):
+        return self.goz.ekranda_resim_bul(ad, threshold=esik, force=True)
+
     def oyun_on_planda_mi(self):
-        """Ön plandaki uygulama oyun mu? True/False, okunamazsa None.
-        (Oyun kapanınca ya da reklam mağazayı açınca bot başka uygulamaya körlemesine tıklıyordu.)"""
+        """Ön plandaki uygulama oyun mu? True/False, anlaşılamazsa None.
+        (Oyun kapanınca ya da reklam mağazayı açınca bot başka uygulamaya körlemesine tıklıyordu.)
+        Fare kipinde adb kullanılmaz: LDPlayer'ın ana ekranı ya da son uygulamalar ekranı görünüyorsa oyun önde
+        değildir; şehir/harita düğmesi görünüyorsa öndedir; başka ekranlarda (yükleme, mağaza) bilinmez."""
+        if self._ekrandan():
+            if self._ld_ekraninda(self.ANA_EKRAN) or self._ld_ekraninda(self.SON_UYG_TEMIZLE):
+                return False
+            if (self.goz.ekranda_resim_bul("map_butonu_new.png", threshold=0.70, force=True)
+                    or self.goz.ekranda_resim_bul("sehir_butonu_new.png", threshold=0.70, force=True)):
+                return True
+            return None
         try:
             cikti = self.adb_kabuk("dumpsys activity activities | grep mResumedActivity")
         except Exception:
@@ -91,8 +124,22 @@ class EmulatorBaglantisi:
     OYUN_AKTIVITESI = "com.harry.engine.MainActivity"
 
     def oyunu_ac(self):
-        """Oyunu başlatır (açıksa öne getirir): ana ekrandaki simgeye basılmış gibi başlatma niyeti.
-        (monkey kullanılmıyor: çalıştığı sürece Android uygulamalara "test aracı çalışıyor" der.)"""
+        """Oyunu başlatır (açıksa öne getirir).
+        Fare kipinde: ana ekranda değilse LDPlayer'ın ana ekran tuşuna basılır, sonra ana ekrandaki oyun simgesine
+        dokunulur (gerçek kullanıcı gibi; adb yok). Simge bulunamazsa False.
+        Aksi halde ana ekrandaki simgeye basılmış gibi başlatma niyeti gönderilir
+        (monkey kullanılmıyor: çalıştığı sürece Android uygulamalara "test aracı çalışıyor" der)."""
+        if self._ekrandan():
+            if not self._ld_ekraninda(self.ANA_EKRAN):
+                if not self._ld_tus("homeKey"):
+                    return False
+                time.sleep(random.uniform(1.5, 2.5))
+            simge = self._ld_ekraninda(self.ANA_EKRAN_SIMGE, 0.8)
+            if not simge:
+                log_yaz("Ana ekranda oyun simgesi bulunamadı.", "UYARI", etiket=self.port)
+                return False
+            self.insansi_tikla(simge["x"], simge["y"] - 20, genislik=60, yukseklik=60)
+            return True
         try:
             self.adb_kabuk(
                 f"am start -a android.intent.action.MAIN -c android.intent.category.LAUNCHER "
@@ -103,8 +150,18 @@ class EmulatorBaglantisi:
 
     def oyunu_arka_plana_al(self, kapat=False):
         """Ana ekran tuşuna basılmış gibi ana ekrana döner (oyun arka plana geçer, ekran kilitleyen oyuncu gibi).
-        kapat=True: ardından arka plandaki oyun süreci sonlandırılır (gece telefonun belleği boşaltması gibi;
-        am kill yalnızca arka plandaki süreci öldürür, ön plandakine dokunmaz)."""
+        kapat=True: ardından arka plandaki oyun süreci de kapatılır (gece telefonun belleği boşaltması gibi).
+        Fare kipinde LDPlayer'ın ana ekran tuşu ve son uygulamalar ekranındaki kartın X'i kullanılır (adb yok)."""
+        if self._ekrandan():
+            if not self._ld_tus("homeKey"):
+                return False
+            time.sleep(random.uniform(1.5, 2.5))
+            if not self._ld_ekraninda(self.ANA_EKRAN):
+                return False
+            if kapat:
+                time.sleep(random.uniform(2.0, 6.0))
+                self._oyun_kartini_kapat()
+            return True
         try:
             self.adb_kabuk("am start -a android.intent.action.MAIN -c android.intent.category.HOME", zaman_asimi=15)
             if kapat:
@@ -113,6 +170,24 @@ class EmulatorBaglantisi:
             return True
         except Exception:
             return False
+
+    def _oyun_kartini_kapat(self):
+        """Son uygulamalar ekranını açıp oyunun kartını X ile kapatır, ana ekrana döner. Kapandıysa True."""
+        if not self._ld_tus("appSwitchKey"):
+            return False
+        time.sleep(random.uniform(1.5, 2.5))
+        baslik = self._ld_ekraninda(self.SON_UYG_BASLIK)
+        kapandi = False
+        carpi = self._ld_ekraninda(self.SON_UYG_KAPAT) if baslik else None
+        # X oyunun kartının başlık satırında olmalı (başka uygulamanın kartı kapatılmasın)
+        if carpi and abs(carpi["y"] - baslik["y"]) < 40 and carpi["x"] > baslik["x"]:
+            self.insansi_tikla(carpi["x"], carpi["y"], genislik=24, yukseklik=24)
+            time.sleep(random.uniform(1.2, 2.0))
+            kapandi = not self._ld_ekraninda(self.SON_UYG_BASLIK)
+        if not self._ld_ekraninda(self.ANA_EKRAN):
+            self._ld_tus("homeKey")
+            time.sleep(random.uniform(1.0, 1.8))
+        return kapandi
 
     def insansi_tikla(self, merkez_x, merkez_y, genislik=0, yukseklik=0, standart_sapma=5,
                       hizli_mod=False, basili_tut_ms=None, iskalama=False):
