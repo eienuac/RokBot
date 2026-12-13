@@ -1218,7 +1218,7 @@ class BotMotoru:
     def _gelisim_isleri(self):
         """VIP günlük sandığı (günde bir), Han'ın ücretsiz sandıkları (günde birkaç kez), toplama
         komutanlarını geliştirme (günde ~bir; sandıktan Bilgi Kitabı/heykel gelince öne çekilir), birlik teknolojisi
-        bağışı (günde 2-3 kez) ve Sefer bölümleri."""
+        bağışı (günde 2-3 kez), yeni binaların kurulması ve Sefer bölümleri."""
         gel = Gelisim(self.goz, self.eller, self.log)
         if self._zamani_geldi("vip_sandik_sonraki", (0.2, 5), 0.4):
             if gel.vip_sandigi_al():
@@ -1238,6 +1238,11 @@ class BotMotoru:
         if self._zamani_geldi("birlik_bagis_sonraki", (0.3, 5), 0.4):
             gel.birlik_bagisi_yap(20)
             self._karakter_ayari_yaz("birlik_bagis_sonraki", time.time() + random.uniform(6, 11) * 3600)
+        # Yeni binalar: Belediye Binası yükseldikçe çekiç menüsünde açılanları kur (çekiçte kırmızı sayı yoksa menü açılmaz)
+        if self._zamani_geldi("yeni_bina_sonraki", (0.2, 3), 0.5):
+            from tasks.yeni_bina import YeniBina
+            YeniBina(self.goz, self.eller, self.log, self.stop_event).kur()
+            self._karakter_ayari_yaz("yeni_bina_sonraki", time.time() + random.uniform(4, 10) * 3600)
         # Sefer (PvE bölümleri): günde 1-3 kez birkaç bölüm; riskli bölüme gelinince ya da kaybedilince ertesi güne
         if self._zamani_geldi("sefer_sonraki", (0.3, 6), 0.4):
             from tasks.sefer import Sefer
