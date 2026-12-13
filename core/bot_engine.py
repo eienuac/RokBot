@@ -1238,11 +1238,14 @@ class BotMotoru:
         if self._zamani_geldi("birlik_bagis_sonraki", (0.3, 5), 0.4):
             gel.birlik_bagisi_yap(20)
             self._karakter_ayari_yaz("birlik_bagis_sonraki", time.time() + random.uniform(6, 11) * 3600)
-        # Yeni binalar: Belediye Binası yükseldikçe çekiç menüsünde açılanları kur (çekiçte kırmızı sayı yoksa menü açılmaz)
-        if self._zamani_geldi("yeni_bina_sonraki", (0.2, 3), 0.5):
-            from tasks.yeni_bina import YeniBina
-            YeniBina(self.goz, self.eller, self.log, self.stop_event).kur()
-            self._karakter_ayari_yaz("yeni_bina_sonraki", time.time() + random.uniform(4, 10) * 3600)
+        # Yeni binalar: çekiçte yeni bir kırmızı sayı belirince (Belediye Binası yükselince) hemen kurulur.
+        # Her turda yalnızca rozete bakılır; kurulacak bina yokken görülen rozet saklanır, menü boşuna açılmaz.
+        from tasks.yeni_bina import YeniBina
+        yb = YeniBina(self.goz, self.eller, self.log, self.stop_event)
+        onceki = self.karakter_ayarlarini_yukle(self.get_aktif_karakter_adi()).get("yeni_bina_bos_rozet")
+        yb.kur(bos_imza=onceki)
+        if yb.bos_imza != onceki:
+            self._karakter_ayari_yaz("yeni_bina_bos_rozet", yb.bos_imza)
         # Sefer (PvE bölümleri): günde 1-3 kez birkaç bölüm; riskli bölüme gelinince ya da kaybedilince ertesi güne
         if self._zamani_geldi("sefer_sonraki", (0.3, 6), 0.4):
             from tasks.sefer import Sefer

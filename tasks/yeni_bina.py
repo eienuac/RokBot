@@ -1,6 +1,6 @@
 """
 Yeni bina kurma: Belediye Binası yükseldikçe sol alttaki inşa (çekiç) menüsünde yeni binalar açılır
-(ikinci tarla, altın madeni, hastane...). Çekiçte kırmızı sayı varsa menü açılır; Ekonomik ve Askeri
+(ikinci tarla, altın madeni, hastane...). Çekiçte yeni bir kırmızı sayı belirince menü açılır; Ekonomik ve Askeri
 sekmelerinde kurulabilir (açık mavi, altında "İnşa Edildi a/b" yazan) kartlar sırayla kurulur.
 
 Akış (oyundan doğrulandı, 2026-12-13):
@@ -60,6 +60,26 @@ class YeniBina:
     def _rozet_var(self, cekic, img=None):
         img = self._ekran() if img is None else img
         return _kirmizi_mi(img, cekic["x"] + 55, cekic["y"] - 50)
+
+    def rozet_imzasi(self, img=None):
+        """Çekiçteki kırmızı sayının küçük gri görüntüsü (16x16, liste); rozet yoksa None.
+        Çekiçte kurulacak bina olmasa da sayı kalabilir (ör. Şehirlik'teki kırmızı nokta): o yüzden
+        "bina yokken görülen" rozet saklanır, menü yalnızca rozet ondan farklılaşınca açılır."""
+        cekic = self.goz.ekranda_resim_bul(K + "insa_cekic.png", threshold=0.85)
+        if not cekic:
+            return None
+        img = self._ekran() if img is None else img
+        x, y = cekic["x"] + 55, cekic["y"] - 50
+        if not _kirmizi_mi(img, x, y):
+            return None
+        kirpim = cv2.cvtColor(img[y - 13:y + 13, x - 13:x + 13], cv2.COLOR_BGR2GRAY)
+        return cv2.resize(kirpim, (16, 16), interpolation=cv2.INTER_AREA).flatten().astype(int).tolist()
+
+    @staticmethod
+    def ayni_rozet(a, b):
+        if a is None or b is None or len(a) != len(b):
+            return False
+        return float(np.abs(np.array(a) - np.array(b)).mean()) < 12
 
     def _menu_acik(self):
         return self._bul(SEKMELER[0][1], 0.8) or self._bul(SEKMELER[1][1], 0.8)
@@ -169,15 +189,23 @@ class YeniBina:
         return False
 
     # ── ana iş ───────────────────────────────────────────────────
-    def kur(self, en_cok=6):
-        """Kurulabilir yeni binaları kurar. Dönüş: kurulan bina sayısı."""
+    def kur(self, en_cok=6, bos_imza=None):
+        """Çekiçte yeni bir kırmızı sayı varsa kurulabilir binaları kurar. Dönüş: kurulan bina sayısı.
+        bos_imza: daha önce "kurulacak bina yok" görülen rozet; aynıysa menü açılmaz.
+        Bittikten sonra self.bos_imza o anki rozettir (kurulacak bina kalmadıysa), yoksa None."""
         kurulan = 0
+        self.bos_imza = bos_imza
+        bitti = False
         try:
             if not self.goz.sehirde_miyim():
                 return 0
-            cekic = self._cekic()
-            if not cekic or not self._rozet_var(cekic):
+            imza = self.rozet_imzasi()
+            if imza is None:
+                self.bos_imza = None
                 return 0
+            if self.ayni_rozet(imza, bos_imza):
+                return 0
+            time.sleep(log_normal_suresi(0.8, 4.0))  # bildirimi fark etme
             for _ in range(en_cok):
                 if self._dur():
                     break
@@ -199,6 +227,7 @@ class YeniBina:
                         break
                 if not kart:
                     self._menuyu_kapat()
+                    bitti = True
                     break
                 img, (ex, ey) = kart
                 ad, sayi = self._kart_bilgisi(img, ex, ey)
@@ -214,6 +243,7 @@ class YeniBina:
                     break
                 cekic = self._cekic()
                 if not cekic or not self._rozet_var(cekic):
+                    bitti = True
                     break
         except Exception as e:
             self.log(f"Yeni bina hatası: {e}", "HATA")
@@ -226,4 +256,6 @@ class YeniBina:
                     rastgele_bekle(1.0, 1.5)
                 if not self.goz.sehirde_miyim():
                     sehre_don_garanti(self.eller, self.goz, self.log)
+            if bitti and self.goz.sehirde_miyim():
+                self.bos_imza = self.rozet_imzasi()
         return kurulan
